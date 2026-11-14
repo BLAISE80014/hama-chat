@@ -628,6 +628,13 @@ io.on("connection", (socket) => {
 
             if (userSockets.size === 0) {
                 userSocketMap.delete(userId);
+                void User.updateOne(
+                    { _id: userId },
+                    { $set: { lastSeenAt: new Date() } },
+                    { timestamps: false }
+                ).catch((error) => {
+                    console.error("Could not save user's last seen time:", error);
+                });
             }
         }
 

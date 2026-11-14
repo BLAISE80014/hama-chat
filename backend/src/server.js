@@ -35,7 +35,7 @@ app.use(cors({
     allowedHeaders: ["Content-Type", "Authorization"]
 }));
 
-app.use(express.json({ limit: "5MB" }));
+app.use(express.json({ limit: "9MB" }));
 app.use(cookieParser());
 
 app.use("/api/auth", authRoute);

@@ -53,6 +53,37 @@ const userSchema = new mongoose.Schema({
         type: String,
         default: "Not specified"
     },
+    profilePrivacy: {
+        profilePhoto: {
+            type: String,
+            enum: ["everyone", "contacts", "nobody"],
+            default: "everyone",
+        },
+        about: {
+            type: String,
+            enum: ["everyone", "contacts", "nobody"],
+            default: "everyone",
+        },
+        phoneNumber: {
+            type: String,
+            enum: ["everyone", "contacts", "nobody"],
+            default: "contacts",
+        },
+        email: {
+            type: String,
+            enum: ["everyone", "contacts", "nobody"],
+            default: "nobody",
+        },
+        lastSeen: {
+            type: String,
+            enum: ["everyone", "contacts", "nobody"],
+            default: "contacts",
+        },
+    },
+    lastSeenAt: {
+        type: Date,
+        default: null,
+    },
     blockedUsers: {
         type: [mongoose.Schema.Types.ObjectId],
         ref: "User",

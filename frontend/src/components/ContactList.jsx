@@ -6,7 +6,7 @@ import { useAuthStore } from '../store/useAuthStore'
 import StatusAvatar from './StatusAvatar'
 
 const ContactList = ({ searchQuery = '' }) => {
-  const { allcontacts, selectedUser, setSelectedUser, getAllContacts, isUsersLoading } = useChatStore()
+  const { allcontacts, selectedUser, setSelectedUser, setShowReceiverProfile, getAllContacts, isUsersLoading } = useChatStore()
   const { onlineUsers } = useAuthStore()
   const onlineIds = new Set(onlineUsers.map(String))
   const query = searchQuery.trim().toLocaleLowerCase()
@@ -44,16 +44,23 @@ const ContactList = ({ searchQuery = '' }) => {
               user={contact}
               online={onlineIds.has(contactId)}
               className="hama-list-avatar"
+              onAvatarClick={() => {
+                setSelectedUser(contact)
+                setShowReceiverProfile(true)
+              }}
             />
             <button
               type="button"
-              onClick={() => setSelectedUser(contact)}
+              onClick={(event) => {
+                setSelectedUser(contact)
+                if (event.target.closest('.hama-contact-row-name')) setShowReceiverProfile(true)
+              }}
               className="hama-chat-row-content"
               aria-current={isSelected ? 'true' : undefined}
             >
               <span className="hama-chat-row-body">
                 <span className="hama-chat-row-top">
-                  <strong>{contact.fullName}</strong>
+                  <strong className="hama-contact-row-name">{contact.fullName}</strong>
                 </span>
                 <span className="hama-chat-row-bottom">
                   <span className="hama-chat-preview">

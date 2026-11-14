@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { axiosInstance } from "../lib/axios";
 import toast from "react-hot-toast";
 import { useAuthStore } from "./useAuthStore";
+import { isMessageOwnedBy } from "../lib/messageOwnership";
 
 let messagesRequestId = 0;
 let callEventsRequestId = 0;
@@ -170,7 +171,7 @@ export const useChatStore = create((set, get) => ({
         const { selectedUser } = get();
         const { authUser } = useAuthStore.getState();
 
-        if (!selectedUser?._id || !authUser?._id) return;
+        if (!selectedUser?._id || !authUser?._id) return false;
 
         const receiverId = String(selectedUser._id);
         const tempId = `temp-${Date.now()}-${Math.random()}`;
@@ -208,12 +209,14 @@ export const useChatStore = create((set, get) => ({
                     ],
                 }));
             }
+            return true;
         } catch (error) {
             // Remove only the failed optimistic message, keep rest intact
             set((state) => ({
                 messages: state.messages.filter((m) => m._id !== tempId)
             }));
             toast.error(error.response?.data?.message || "Failed to send message");
+            return false;
         }
     },
 
@@ -223,7 +226,16 @@ export const useChatStore = create((set, get) => ({
         if (!receiverId || !authUser?._id || receiverId === String(authUser._id)) return false;
 
         try {
-            await axiosInstance.post(`/messages/send/${receiverId}`, messageData);
+            const response = await axiosInstance.post(`/messages/send/${receiverId}`, messageData);
+            const recipient = typeof receiver === "object" && receiver?._id
+                ? receiver
+                : get().allcontacts.find((contact) => String(contact._id) === receiverId);
+            if (recipient) set({ selectedUser: recipient, ActiveTab: "chats" });
+            await Promise.all([
+                get().getMyChatPartners(),
+                get().getMessagesByUserId(receiverId),
+            ]);
+            if (!response.data?._id) throw new Error("The message was not saved");
             return true;
         } catch (error) {
             toast.error(error.response?.data?.message || "Failed to send message");
@@ -295,6 +307,18 @@ export const useChatStore = create((set, get) => ({
     },
 
     deleteMessage: async (messageId, mode = "everyone", reason) => {
+        const { authUser } = useAuthStore.getState();
+        if (!["me", "everyone"].includes(mode)) {
+            toast.error("Choose a valid delete action");
+            return false;
+        }
+        const message = get().messages.find((item) => String(item._id) === String(messageId)) ??
+            (String(get().selectedMessage?._id) === String(messageId) ? get().selectedMessage : null);
+        if (!isMessageOwnedBy(message, authUser?._id)) {
+            toast.error("You can only delete your own messages");
+            return false;
+        }
+
         if (mode === "me") {
             const conversationId = String(get().selectedUser?._id);
             try {
@@ -335,11 +359,17 @@ export const useChatStore = create((set, get) => ({
     },
 
     pinMessage: async (messageId, pinned) => {
+        const { authUser } = useAuthStore.getState();
+        const message = get().messages.find((item) => String(item._id) === String(messageId));
+        if (!isMessageOwnedBy(message, authUser?._id)) {
+            toast.error("You can only pin your own messages");
+            return false;
+        }
+
         const conversationId = String(get().selectedUser?._id);
         try {
             const response = await axiosInstance.put(`/messages/pin/${messageId}`, { pinned });
             const updatedMessage = response.data.message;
-            const { authUser } = useAuthStore.getState();
             set((state) => ({
                 messages: state.messages.map((message) => {
                     const belongsToConversation = [message.Sender, message.Reciever].some(

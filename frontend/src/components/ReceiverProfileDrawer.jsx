@@ -3,9 +3,11 @@ import {
     Briefcase,
     Calendar,
     ChevronRight,
+    Copy,
     FileAudio,
     FileText,
     Image as ImageIcon,
+    Mail,
     MessageSquare,
     MoreHorizontal,
     Phone,
@@ -16,6 +18,7 @@ import {
     X,
     ZoomIn,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { useChatStore } from '../store/useChatStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useCallStore } from '../store/useCallStore';
@@ -41,8 +44,25 @@ const ReceiverProfileDrawer = ({ docked = false, onDismiss }) => {
     const isOpen = docked ? Boolean(contactId) : showReceiverProfile;
     const isOnline = onlineUsers.some((id) => String(id) === String(contactId));
     const isBlocked = blockedUsers.some((id) => String(id) === String(contactId));
-    const profilePicture = profile?.profilepic || selectedUser?.profilepic || '/avatar.jpg';
+    const profilePicture = profile
+        ? profile.canViewProfilePhoto
+            ? profile.profilepic || '/avatar.jpg'
+            : '/avatar.jpg'
+        : selectedUser?.profilepic || '/avatar.jpg';
     const displayName = profile?.fullName || selectedUser?.fullName || 'Contact';
+    const about = profile
+        ? profile.canViewAbout ? profile.bio : ''
+        : selectedUser?.bio;
+    const profession = profile
+        ? profile.canViewAbout ? profile.profession : ''
+        : selectedUser?.profession;
+    const username = profile?.username || selectedUser?.username;
+    const lastSeen = profile?.canViewLastSeen && profile.lastSeenAt && !isOnline
+        ? new Date(profile.lastSeenAt).toLocaleString([], {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+        })
+        : null;
 
     useEffect(() => {
         if (!isOpen || !contactId) return undefined;
@@ -114,6 +134,19 @@ const ReceiverProfileDrawer = ({ docked = false, onDismiss }) => {
         } finally {
             setIsBlocking(false);
             setShowMoreOptions(false);
+        }
+    };
+
+    const copyProfileValue = async (value, label) => {
+        if (!value || !navigator.clipboard?.writeText) {
+            toast.error('Copy is not available in this browser');
+            return;
+        }
+        try {
+            await navigator.clipboard.writeText(value);
+            toast.success(`${label} copied`);
+        } catch {
+            toast.error(`Could not copy ${label.toLowerCase()}`);
         }
     };
 
@@ -189,6 +222,17 @@ const ReceiverProfileDrawer = ({ docked = false, onDismiss }) => {
                         <div className="hama-profile-actions">
                             <button
                                 type="button"
+                                onClick={() => {
+                                    closeProfile();
+                                    setActiveTab('chats');
+                                }}
+                                aria-label={`Message ${displayName}`}
+                                title="Message"
+                            >
+                                <MessageSquare size={18} />
+                            </button>
+                            <button
+                                type="button"
                                 onClick={() => startCall(selectedUser, 'audio')}
                                 aria-label={`Start voice call with ${displayName}`}
                                 title="Voice call"
@@ -225,43 +269,93 @@ const ReceiverProfileDrawer = ({ docked = false, onDismiss }) => {
                         {profileError && <p className="hama-profile-error" role="alert">{profileError}</p>}
 
                         <div className="w-full mt-2 flex flex-col gap-3">
-                            {(profile?.bio || selectedUser?.bio) && (
+                            {username && (
                                 <div className="hama-profile-detail flex items-center gap-3 p-3 rounded-lg">
-                                    <MessageSquare size={18} />
+                                    <User size={18} />
                                     <div>
-                                        <p className="text-xs">About</p>
-                                        <p className="text-sm font-medium">{profile?.bio || selectedUser?.bio}</p>
+                                        <p className="text-xs">Username</p>
+                                        <span className="hama-profile-value-line">
+                                            <p className="text-sm font-medium">@{username}</p>
+                                            <button
+                                                type="button"
+                                                onClick={() => void copyProfileValue(`@${username}`, 'Username')}
+                                                aria-label="Copy username"
+                                                title="Copy username"
+                                            >
+                                                <Copy size={14} />
+                                            </button>
+                                        </span>
                                     </div>
                                 </div>
                             )}
 
-                            {(profile?.profession || selectedUser?.profession) &&
-                                (profile?.profession || selectedUser?.profession) !== 'Not specified' && (
+                            {(about || profile?.bio) && (
+                                <div className="hama-profile-detail flex items-center gap-3 p-3 rounded-lg">
+                                    <MessageSquare size={18} />
+                                    <div>
+                                        <p className="text-xs">About</p>
+                                        <p className="text-sm font-medium">{about || profile?.bio}</p>
+                                    </div>
+                                </div>
+                            )}
+
+                            {(profession || profile?.profession) &&
+                                (profession || profile?.profession) !== 'Not specified' && (
                                     <div className="hama-profile-detail flex items-center gap-3 p-3 rounded-lg">
                                         <Briefcase size={18} />
                                         <div>
                                             <p className="text-xs">Profession</p>
-                                            <p className="text-sm font-medium">{profile?.profession || selectedUser?.profession}</p>
+                                            <p className="text-sm font-medium">{profession || profile?.profession}</p>
                                         </div>
                                     </div>
                                 )}
 
-                            {(profile?.username || profile?.phoneNumber || profile?.phone) && (
+                            {profile?.phoneNumber && (
                                 <div className="hama-profile-detail flex items-center gap-3 p-3 rounded-lg">
-                                    <User size={18} />
+                                    <Phone size={18} />
                                     <div>
-                                        {profile?.username && (
-                                            <>
-                                                <p className="text-xs">Username</p>
-                                                <p className="text-sm font-medium">{profile.username}</p>
-                                            </>
-                                        )}
-                                        {(profile?.phoneNumber || profile?.phone) && (
-                                            <>
-                                                <p className="text-xs">Phone</p>
-                                                <p className="text-sm font-medium">{profile.phoneNumber || profile.phone}</p>
-                                            </>
-                                        )}
+                                        <p className="text-xs">Phone</p>
+                                        <span className="hama-profile-value-line">
+                                            <p className="text-sm font-medium">{profile.phoneNumber}</p>
+                                            <button
+                                                type="button"
+                                                onClick={() => void copyProfileValue(profile.phoneNumber, 'Phone number')}
+                                                aria-label="Copy phone number"
+                                                title="Copy phone number"
+                                            >
+                                                <Copy size={14} />
+                                            </button>
+                                        </span>
+                                    </div>
+                                </div>
+                            )}
+
+                            {profile?.email && (
+                                <div className="hama-profile-detail flex items-center gap-3 p-3 rounded-lg">
+                                    <Mail size={18} />
+                                    <div>
+                                        <p className="text-xs">Email</p>
+                                        <span className="hama-profile-value-line">
+                                            <p className="text-sm font-medium">{profile.email}</p>
+                                            <button
+                                                type="button"
+                                                onClick={() => void copyProfileValue(profile.email, 'Email')}
+                                                aria-label="Copy email address"
+                                                title="Copy email address"
+                                            >
+                                                <Copy size={14} />
+                                            </button>
+                                        </span>
+                                    </div>
+                                </div>
+                            )}
+
+                            {lastSeen && (
+                                <div className="hama-profile-detail flex items-center gap-3 p-3 rounded-lg">
+                                    <Calendar size={18} />
+                                    <div>
+                                        <p className="text-xs">Last seen</p>
+                                        <p className="text-sm font-medium">{lastSeen}</p>
                                     </div>
                                 </div>
                             )}
@@ -288,7 +382,10 @@ const ReceiverProfileDrawer = ({ docked = false, onDismiss }) => {
                                     <span>{sharedMediaTotal}</span>
                                     <button
                                         type="button"
-                                        onClick={() => setActiveTab('media')}
+                                        onClick={() => {
+                                            closeProfile();
+                                            setActiveTab('media');
+                                        }}
                                         aria-label={`See all media shared with ${displayName}`}
                                     >
                                         See all <ChevronRight size={14} />

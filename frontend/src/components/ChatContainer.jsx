@@ -7,13 +7,22 @@ import NoChatHistoryPlaceHolder from "./NoChatHistoryPlaceHolder";
 import MessagesLoadingSkeleton from "./MessagesLoadingSkeleton";
 import MessageInput from "./MessageInput";
 import CallEventCard from "./CallEventCard";
+import StatusAvatar from "./StatusAvatar";
+import VoiceMessagePlayer from "./VoiceMessagePlayer";
+import { axiosInstance } from "../lib/axios";
+import { useStatusStore } from "../store/useStatusStore";
+import {
+  registerVoiceAudioPlayback,
+  releaseVoiceAudioPlayback,
+} from "../lib/voicePlayback";
+import { isMessageOwnedBy } from "../lib/messageOwnership";
 import {
   CheckCheck,
   Check,
+  Music2,
+  Play,
   X,
   Download,
-  Pause,
-  Play,
   MoreVertical,
   Reply,
   Forward,
@@ -24,102 +33,6 @@ import {
   ArrowUp,
 } from "lucide-react";
 import toast from "react-hot-toast";
-
-const waveformBars = [7, 11, 16, 10, 20, 13, 8, 17, 23, 12, 18, 9, 14, 21, 11, 7, 16, 24, 13, 18, 10, 15, 22, 8, 17, 12, 20, 9, 14, 19, 11, 7];
-
-const formatAudioTime = (seconds) => {
-  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
-  const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = Math.floor(seconds % 60);
-  return `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
-};
-
-const VoiceMessagePlayer = ({ src, name, duration: initialDuration, avatar, senderName, isOutgoing }) => {
-  const audioRef = useRef(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(Number(initialDuration) || 0);
-  const [playbackError, setPlaybackError] = useState("");
-  const progress = duration > 0 ? Math.min(currentTime / duration, 1) : 0;
-
-  const togglePlayback = async () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    setPlaybackError("");
-    if (audio.paused) {
-      try {
-        await audio.play();
-      } catch {
-        setPlaybackError("Unable to play this voice message.");
-      }
-    } else {
-      audio.pause();
-    }
-  };
-
-  const seek = (event) => {
-    const audio = audioRef.current;
-    if (!audio || !Number.isFinite(audio.duration)) return;
-    const nextTime = Number(event.target.value);
-    audio.currentTime = nextTime;
-    setCurrentTime(nextTime);
-  };
-
-  return (
-    <div className={`hama-voice-message ${isOutgoing ? "is-outgoing" : ""}`}>
-      <img className="hama-voice-avatar" src={avatar || "/avatar.jpg"} alt={senderName || "Sender"} />
-      <div className="hama-voice-player">
-        <audio
-          ref={audioRef}
-          src={src}
-          preload="metadata"
-          onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
-          onLoadedMetadata={(event) => {
-            if (Number.isFinite(event.currentTarget.duration)) {
-              setDuration(event.currentTarget.duration);
-            }
-          }}
-          onPlay={() => setIsPlaying(true)}
-          onPause={() => setIsPlaying(false)}
-          onEnded={() => {
-            setIsPlaying(false);
-            setCurrentTime(0);
-          }}
-          aria-label={name || "Voice message"}
-        />
-        <div className="hama-voice-player-main">
-          <button type="button" onClick={togglePlayback} aria-label={isPlaying ? "Pause voice message" : "Play voice message"}>
-            {isPlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
-          </button>
-          <div className="hama-voice-waveform" aria-hidden="true">
-            {waveformBars.map((height, index) => (
-              <i
-                key={`${height}-${index}`}
-                style={{
-                  height: `${height}px`,
-                  opacity: index / waveformBars.length <= progress ? 1 : 0.42,
-                }}
-              />
-            ))}
-          </div>
-          <span className="hama-voice-duration">{formatAudioTime(duration || currentTime)}</span>
-        </div>
-        <input
-          className="hama-voice-progress"
-          type="range"
-          min="0"
-          max={duration || 1}
-          step="0.1"
-          value={Math.min(currentTime, duration || 1)}
-          onChange={seek}
-          disabled={!duration}
-          aria-label="Voice message progress"
-        />
-        {playbackError && <span className="hama-voice-error" role="status">{playbackError}</span>}
-      </div>
-    </div>
-  );
-};
 
 // Seen ticks component
 const SeenTicks = ({ message, isMyMessage }) => {
@@ -148,10 +61,124 @@ const SeenTicks = ({ message, isMyMessage }) => {
   );
 };
 
+const StatusReplyCard = ({ reply }) => {
+  const openStatusById = useStatusStore((state) => state.openStatusById);
+  const statusId = reply?.statusId;
+  const [availability, setAvailability] = useState({ statusId: null, value: null });
+  const [failedMedia, setFailedMedia] = useState({ statusId: null, value: false });
+
+  useEffect(() => {
+    if (!statusId) return undefined;
+    let isMounted = true;
+    let expiryTimer;
+    axiosInstance.get(`/statuses/${statusId}`)
+      .then(({ data }) => {
+        if (isMounted) setAvailability({ statusId, value: true });
+        const expiresAt = new Date(data.status?.expiresAt || 0).getTime();
+        if (Number.isFinite(expiresAt)) {
+          expiryTimer = setTimeout(() => {
+            if (isMounted) setAvailability({ statusId, value: false });
+          }, Math.max(0, expiresAt - Date.now()));
+        }
+      })
+      .catch((error) => {
+        if (isMounted && error.response?.status === 404) {
+          setAvailability({ statusId, value: false });
+        }
+      });
+    return () => {
+      isMounted = false;
+      if (expiryTimer) clearTimeout(expiryTimer);
+    };
+  }, [statusId]);
+
+  if (!reply) return null;
+  const available = availability.statusId === statusId ? availability.value : null;
+  const mediaFailed = failedMedia.statusId === statusId && failedMedia.value;
+  const unavailable = available === false;
+
+  return (
+    <button
+      type="button"
+      className={`hama-status-reply-card ${unavailable ? "is-unavailable" : ""}`}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (!unavailable) {
+          void openStatusById(statusId).then((opened) => {
+            if (opened === null) setAvailability({ statusId, value: false });
+          });
+        }
+      }}
+      disabled={unavailable}
+      aria-label={unavailable
+        ? "This status is no longer available"
+        : "Open the status this message replies to"}
+    >
+      <span className="hama-status-reply-card-label">Replied to your status</span>
+      {reply.ownerName && <span className="hama-status-reply-owner">{reply.ownerName}</span>}
+      {unavailable && <span className="hama-status-reply-unavailable">This status is no longer available</span>}
+      <span className={`hama-status-reply-snapshot ${reply.type === "text" ? `hama-status-card--${reply.background || "violet"}` : ""}`}>
+        {reply.type === "text"
+          ? <span className="hama-status-reply-snapshot-text">{reply.text}</span>
+          : (
+            <span className="hama-status-reply-visual">
+              {reply.mediaType === "image" && reply.mediaUrl && !mediaFailed
+                ? <img src={reply.mediaUrl} alt="Replied-to status" onError={() => setFailedMedia({ statusId, value: true })} />
+                : reply.mediaType === "video" && reply.mediaUrl && !mediaFailed
+                  ? (
+                    <span className="hama-status-reply-video">
+                      <video src={reply.mediaUrl} muted preload="metadata" onError={() => setFailedMedia({ statusId, value: true })} />
+                      <i><Play size={14} /></i>
+                    </span>
+                  )
+                  : <span className="hama-status-reply-snapshot-text">
+                    {mediaFailed ? "Status media preview is unavailable" : "Status update"}
+                  </span>}
+              {reply.textOverlay?.text && (
+                <span
+                  className={`hama-status-reply-overlay hama-status-reply-overlay--${reply.textOverlay.color || "white"}`}
+                  style={{
+                    left: `${reply.textOverlay.x ?? 50}%`,
+                    top: `${reply.textOverlay.y ?? 24}%`,
+                    transform: `translate(-50%, -50%) scale(${reply.textOverlay.scale ?? 1})`,
+                  }}
+                >
+                  {reply.textOverlay.text}
+                </span>
+              )}
+              {reply.emojiSticker?.emoji && (
+                <span
+                  className="hama-status-reply-sticker"
+                  style={{
+                    left: `${reply.emojiSticker.x ?? 50}%`,
+                    top: `${reply.emojiSticker.y ?? 50}%`,
+                    transform: `translate(-50%, -50%) scale(${reply.emojiSticker.scale ?? 1})`,
+                  }}
+                >
+                  {reply.emojiSticker.emoji}
+                </span>
+              )}
+            </span>
+          )}
+        {reply.music?.title && (
+          <span className="hama-status-reply-music">
+            <Music2 size={12} />
+            {reply.music.title}{reply.music.artist ? ` · ${reply.music.artist}` : ""}
+          </span>
+        )}
+        {reply.text && reply.type !== "text" && (
+          <span className="hama-status-reply-caption">{reply.text}</span>
+        )}
+      </span>
+    </button>
+  );
+};
+
 const ChatContainer = () => {
   const {
     selectedMessage,
     setSelectedMessage,
+    setShowReceiverProfile,
     selectedUser,
     getMessagesByUserId,
     messages,
@@ -170,7 +197,7 @@ const ChatContainer = () => {
     isUsersLoading,
   } = useChatStore();
 
-  const { authUser, socket } = useAuthStore();
+  const { authUser, socket, onlineUsers } = useAuthStore();
 
   const [previewImage, setPreviewImage] = useState(null);
   const [typingState, setTypingState] = useState(null);
@@ -232,6 +259,10 @@ const ChatContainer = () => {
     };
 
     const handleDelete = (e) => {
+      if (!isMessageOwnedBy(e.detail, useAuthStore.getState().authUser?._id)) {
+        toast.error("You can only delete your own messages");
+        return;
+      }
       setDeletingMessage(e.detail);
       setShowDeleteModal(true);
       setSelectedReason("");
@@ -362,7 +393,10 @@ const ChatContainer = () => {
   };
 
   const handleDeleteMessage = async (requestedMode = deleteMode) => {
-    if (!deletingMessage) return;
+    if (!isMessageOwnedBy(deletingMessage, authUser?._id)) {
+      toast.error("You can only delete your own messages");
+      return;
+    }
     const mode = requestedMode === "unsend" ? "everyone" : requestedMode;
     const success = await deleteMessage(deletingMessage._id, mode, selectedReason);
     if (!success) return;
@@ -437,6 +471,11 @@ const ChatContainer = () => {
   };
 
   const startDelete = (message, intent = "delete") => {
+    if (!isMessageOwnedBy(message, authUser?._id)) {
+      toast.error("You can only delete your own messages");
+      closeMessageMenu();
+      return;
+    }
     setDeletingMessage(message);
     setDeleteMode(intent);
     setSelectedReason("");
@@ -493,6 +532,9 @@ const ChatContainer = () => {
   }, []);
 
   const pinnedMessage = messages.find((message) => message.isPinned && !message.isDeleted);
+  const isMenuMessageOwned = activeMessageMenu
+    ? isMessageOwnedBy(activeMessageMenu.message, authUser?._id)
+    : false;
   const messagePreview = (message) => message?.text ||
     (message?.mediaType === "voice" ? "Voice message" :
       message?.mediaType === "video" ? "Video" :
@@ -521,7 +563,7 @@ const ChatContainer = () => {
           <span className="hama-pinned-banner-icon"><Pin size={16} /></span>
           <span className="hama-pinned-banner-copy">
             <strong>
-              Pinned · {String(pinnedMessage.Sender) === String(authUser?._id)
+            Pinned · {isMessageOwnedBy(pinnedMessage, authUser?._id)
                 ? "You"
                 : selectedUser?.fullName || "Contact"}
             </strong>
@@ -554,8 +596,7 @@ const ChatContainer = () => {
               }
 
               const message = entry.item;
-              const isMyMessage =
-                String(message.Sender) === String(authUser?._id);
+              const isMyMessage = isMessageOwnedBy(message, authUser?._id);
 
               return (
                 <React.Fragment key={entry.id}>
@@ -572,6 +613,7 @@ const ChatContainer = () => {
                       isMyMessage ? "chat-end" : "chat-start"
                     } ${String(highlightedMessageId) === String(message._id) ? "hama-message-highlight" : ""}`}
                     onContextMenu={(event) => {
+                      if (message.isDeleted && !isMyMessage) return;
                       event.preventDefault();
                       openMessageMenu(message, event.clientX, event.clientY);
                     }}
@@ -589,6 +631,14 @@ const ChatContainer = () => {
                       );
                     }}
                   >
+                  {!isMyMessage && message.mediaType !== "voice" && (
+                    <StatusAvatar
+                      user={selectedUser}
+                      online={onlineUsers.some((id) => String(id) === String(selectedUser?._id))}
+                      className="hama-message-sender-avatar"
+                      onAvatarClick={() => setShowReceiverProfile(true)}
+                    />
+                  )}
                   <div className="hama-message-bubble-wrap">
                     <div
                       className={`hama-bubble cursor-pointer transition-all ${
@@ -597,6 +647,9 @@ const ChatContainer = () => {
                         selectedMessageId === message._id ? "ring-2 ring-violet-400" : ""
                       }`}
                     >
+                      {message.statusReply && !message.isDeleted && (
+                        <StatusReplyCard reply={message.statusReply} />
+                      )}
                       {(message.forwardedFrom?.messageId ||
                         message.forwardedFrom?.senderId ||
                         message.forwardedFrom?.senderName) && !message.isDeleted && (
@@ -671,6 +724,7 @@ const ChatContainer = () => {
                           avatar={isMyMessage ? authUser?.profilepic : selectedUser?.profilepic}
                           senderName={isMyMessage ? authUser?.fullName : selectedUser?.fullName}
                           isOutgoing={isMyMessage}
+                          onAvatarClick={!isMyMessage ? () => setShowReceiverProfile(true) : undefined}
                         />
                       )}
                       {!message.isDeleted && message.mediaType === "audio" && (message.mediaUrl || message.mediaData) && (
@@ -679,6 +733,9 @@ const ChatContainer = () => {
                             src={message.mediaUrl || message.mediaData}
                             controls
                             preload="metadata"
+                            onPlay={(event) => registerVoiceAudioPlayback(event.currentTarget)}
+                            onPause={(event) => releaseVoiceAudioPlayback(event.currentTarget)}
+                            onEnded={(event) => releaseVoiceAudioPlayback(event.currentTarget)}
                             aria-label="Audio attachment"
                           />
                         </div>
@@ -721,7 +778,7 @@ const ChatContainer = () => {
                       </div>
                     </div>
                   </div>
-                  {!message.isOptimistic && (
+                  {!message.isOptimistic && (!message.isDeleted || isMyMessage) && (
                     <button
                       type="button"
                       className="hama-message-more"
@@ -831,18 +888,22 @@ const ChatContainer = () => {
               <button role="menuitem" onClick={() => startForward(activeMessageMenu.message)}>
                 <Forward size={16} /> Forward
               </button>
-              <button role="menuitem" onClick={() => void handlePin(activeMessageMenu.message)}>
-                <Pin size={16} /> {activeMessageMenu.message.isPinned ? "Unpin message" : "Pin message"}
-              </button>
               <button role="menuitem" onClick={() => void handleCopy(activeMessageMenu.message)}>
                 <Copy size={16} /> Copy
               </button>
+              {isMenuMessageOwned && (
+                <button role="menuitem" onClick={() => void handlePin(activeMessageMenu.message)}>
+                  <Pin size={16} /> {activeMessageMenu.message.isPinned ? "Unpin message" : "Pin message"}
+                </button>
+              )}
             </>
           )}
-          <button role="menuitem" onClick={() => startDelete(activeMessageMenu.message, "delete")}>
-            <Trash2 size={16} /> Delete
-          </button>
-          {String(activeMessageMenu.message.Sender) === String(authUser?._id) &&
+          {isMenuMessageOwned && (
+            <button role="menuitem" onClick={() => startDelete(activeMessageMenu.message, "delete")}>
+              <Trash2 size={16} /> Delete
+            </button>
+          )}
+          {isMenuMessageOwned &&
             !activeMessageMenu.message.isDeleted && (
               <button
                 role="menuitem"
@@ -938,7 +999,7 @@ const ChatContainer = () => {
             </p>
 
             {(deleteMode === "unsend" || deleteMode === "everyone" ||
-              (deleteMode === "delete" && String(deletingMessage.Sender) === String(authUser?._id))) && (
+              (deleteMode === "delete" && isMessageOwnedBy(deletingMessage, authUser?._id))) && (
               <>
                 <p className="text-sm">Select a reason (optional):</p>
                 {["Sent by mistake", "Wrong person", "Private"].map((reason) => (
@@ -971,10 +1032,12 @@ const ChatContainer = () => {
                 </button>
               ) : (
                 <>
-                  <button type="button" onClick={() => void handleDeleteMessage("me")}>
-                    Delete for me
-                  </button>
-                  {String(deletingMessage.Sender) === String(authUser?._id) && (
+                  {isMessageOwnedBy(deletingMessage, authUser?._id) && (
+                    <button type="button" onClick={() => void handleDeleteMessage("me")}>
+                      Delete for me
+                    </button>
+                  )}
+                  {isMessageOwnedBy(deletingMessage, authUser?._id) && (
                     <button
                       type="button"
                       className="is-destructive"

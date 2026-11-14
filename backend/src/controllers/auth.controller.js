@@ -48,6 +48,8 @@ export const signup = async (req, res) => {
             phoneNumber: newUser.phoneNumber,
             bio: newUser.bio,
             profession: newUser.profession,
+            profilePrivacy: newUser.profilePrivacy,
+            lastSeenAt: newUser.lastSeenAt,
             createdAt: newUser.createdAt,
         });
 
@@ -77,6 +79,8 @@ export const login = async (req, res) => {
             phoneNumber: user.phoneNumber,
             bio: user.bio,
             profession: user.profession,
+            profilePrivacy: user.profilePrivacy,
+            lastSeenAt: user.lastSeenAt,
             createdAt: user.createdAt,
         })
 
@@ -224,7 +228,7 @@ export const getSecurityQuestion = async (req, res) => {
 // ─── NEW: Update User Details (Name & Email) ──────────────────────────────────
 export const updateDetails = async (req, res) => {
     try {
-        const { fullName, email, bio, profession, username, phoneNumber } = req.body;
+        const { fullName, email, bio, profession, username, phoneNumber, profilePrivacy } = req.body;
         const userId = req.user._id;
         const normalizedName = typeof fullName === "string" ? fullName.trim() : "";
         const normalizedEmail = typeof email === "string" ? email.trim() : "";
@@ -287,6 +291,21 @@ export const updateDetails = async (req, res) => {
             }
             if (normalizedPhone) update.phoneNumber = normalizedPhone;
             else unset.phoneNumber = 1;
+        }
+
+        if (profilePrivacy !== undefined) {
+            const allowedValues = new Set(["everyone", "contacts", "nobody"]);
+            const privacyFields = ["profilePhoto", "about", "phoneNumber", "email", "lastSeen"];
+            if (!profilePrivacy || typeof profilePrivacy !== "object" || Array.isArray(profilePrivacy)) {
+                return res.status(400).json({ message: "Invalid profile privacy settings" });
+            }
+            for (const field of privacyFields) {
+                if (profilePrivacy[field] === undefined) continue;
+                if (!allowedValues.has(profilePrivacy[field])) {
+                    return res.status(400).json({ message: `Invalid ${field} visibility setting` });
+                }
+                update[`profilePrivacy.${field}`] = profilePrivacy[field];
+            }
         }
 
         const updateOperation = { $set: update };

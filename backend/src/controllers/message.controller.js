@@ -1,11 +1,43 @@
 import mongoose from "mongoose";
 import Message from "../models/Message.js"
 import User from '../models/User.js'
+import Status from "../models/Status.js";
 
 import { getReceiverSocketIds, io } from "../lib/socket.js";
 import { uploadMessageMedia } from "../lib/mediaUpload.js";
+import { canViewStatus } from "../lib/statusVisibility.js";
 
 const isValidObjectId = (id) => /^[a-f\d]{24}$/i.test(String(id || ""));
+
+const isProfileFieldVisible = (visibility, isContact) =>
+    visibility === "everyone" || (visibility === "contacts" && isContact);
+
+const serializeContactProfile = (user, isContact) => {
+    const privacy = user.profilePrivacy || {};
+    const canViewProfilePhoto = isProfileFieldVisible(privacy.profilePhoto || "everyone", isContact);
+    const canViewAbout = isProfileFieldVisible(privacy.about || "everyone", isContact);
+    const canViewEmail = isProfileFieldVisible(privacy.email || "nobody", isContact);
+    const canViewPhoneNumber = isProfileFieldVisible(privacy.phoneNumber || "contacts", isContact);
+    const canViewLastSeen = isProfileFieldVisible(privacy.lastSeen || "contacts", isContact);
+
+    return {
+        _id: user._id,
+        fullName: user.fullName,
+        username: user.username,
+        profilepic: canViewProfilePhoto ? user.profilepic : "",
+        bio: canViewAbout ? user.bio : undefined,
+        profession: canViewAbout ? user.profession : undefined,
+        email: canViewEmail ? user.email : undefined,
+        phoneNumber: canViewPhoneNumber ? user.phoneNumber : undefined,
+        createdAt: user.createdAt,
+        lastSeenAt: canViewLastSeen ? user.lastSeenAt : undefined,
+        canViewProfilePhoto,
+        canViewAbout,
+        canViewEmail,
+        canViewPhoneNumber,
+        canViewLastSeen,
+    };
+};
 
 const sendUnreadCount = async (userId, conversationId) => {
     const count = await Message.countDocuments({
@@ -29,8 +61,17 @@ export const getAllContact = async (req, res) => {
     try {
         const loggedUser = req.user._id;
 
-        const FilterUser = await User.find({ _id: { $ne: loggedUser } })
-            .select("fullName username profilepic bio profession createdAt");
+        const [filterUsers, sentTo, receivedFrom] = await Promise.all([
+            User.find({ _id: { $ne: loggedUser } })
+                .select("fullName username profilepic bio profession email phoneNumber createdAt lastSeenAt profilePrivacy")
+                .lean(),
+            Message.distinct("Reciever", { Sender: loggedUser }),
+            Message.distinct("Sender", { Reciever: loggedUser }),
+        ]);
+        const contactIds = new Set([...sentTo, ...receivedFrom].map(String));
+        const FilterUser = filterUsers.map((user) =>
+            serializeContactProfile(user, contactIds.has(String(user._id)))
+        );
 
         res.status(200).json(FilterUser)
     } catch (error) {
@@ -71,6 +112,9 @@ export const getMessagesByUserId = async (req, res) => {
 }
 
 export const sendMessage = async (req, res) => {
+    let clientRequestId;
+    let senderId;
+    let recipientId;
     try {
         const {
             text,
@@ -81,9 +125,22 @@ export const sendMessage = async (req, res) => {
             mediaMimeType,
             mediaDuration,
             replyTo,
+            statusReply,
         } = req.body;
         const { id: Reciever } = req.params;
         const Sender = req.user._id;
+        senderId = Sender;
+        recipientId = Reciever;
+        clientRequestId = req.body.clientRequestId;
+        if (statusReply && (
+            typeof clientRequestId !== "string" ||
+            !/^[\w-]{12,64}$/.test(clientRequestId)
+        )) {
+            return res.status(400).json({ message: "Invalid status reply request ID" });
+        }
+        if (!statusReply && clientRequestId != null) {
+            return res.status(400).json({ message: "Request IDs are only supported for status replies" });
+        }
         if (!isValidObjectId(Reciever) || String(Reciever) === String(Sender)) {
             return res.status(400).json({ message: "Invalid message recipient" });
         }
@@ -95,11 +152,81 @@ export const sendMessage = async (req, res) => {
         ) {
             return res.status(400).json({ message: "Invalid message content" });
         }
+        if (statusReply && (
+            !statusReply || typeof statusReply !== "object" || Array.isArray(statusReply) ||
+            !isValidObjectId(statusReply.statusId) ||
+            image || mediaData || replyTo || mediaType || mediaDuration
+        )) {
+            return res.status(400).json({ message: "Invalid status reply" });
+        }
+
+        if (statusReply) {
+            const existingMessage = await Message.findOne({ Sender, clientRequestId }).lean();
+            if (existingMessage) {
+                if (
+                    String(existingMessage.Reciever) !== String(Reciever) ||
+                    String(existingMessage.statusReply?.statusId) !== String(statusReply.statusId) ||
+                    String(existingMessage.text || "") !== String(text || "").trim()
+                ) {
+                    return res.status(409).json({ message: "This request ID was already used" });
+                }
+                return res.status(200).json(existingMessage);
+            }
+        }
 
         const receiver = await User.findById(Reciever).select("blockedUsers");
         if (!receiver) return res.status(404).json({ message: "Recipient not found" });
         if (receiver?.blockedUsers?.some((blockedUserId) => String(blockedUserId) === String(Sender))) {
             return res.status(403).json({ message: "You cannot send message to this user" });
+        }
+
+        let statusReplySnapshot;
+        if (statusReply) {
+            const referencedStatus = await Status.findOne({
+                _id: statusReply.statusId,
+                expiresAt: { $gt: new Date() },
+            }).populate("userId", "fullName blockedUsers");
+            if (
+                !referencedStatus ||
+                String(referencedStatus.userId?._id) !== String(Reciever) ||
+                !canViewStatus(referencedStatus, req.user)
+            ) {
+                return res.status(404).json({ message: "This status is no longer available" });
+            }
+            statusReplySnapshot = {
+                statusId: referencedStatus._id,
+                ownerId: referencedStatus.userId._id,
+                ownerName: referencedStatus.userId.fullName,
+                type: referencedStatus.type,
+                text: referencedStatus.text || "",
+                background: referencedStatus.background,
+                mediaUrl: referencedStatus.mediaUrl,
+                mediaType: referencedStatus.mediaType,
+                music: referencedStatus.music ? {
+                    title: referencedStatus.music.title,
+                    artist: referencedStatus.music.artist,
+                    album: referencedStatus.music.album,
+                    artworkUrl: referencedStatus.music.artworkUrl,
+                    displayStyle: referencedStatus.music.displayStyle,
+                } : undefined,
+                textOverlay: referencedStatus.textOverlay ? {
+                    text: referencedStatus.textOverlay.text,
+                    color: referencedStatus.textOverlay.color,
+                    font: referencedStatus.textOverlay.font,
+                    x: referencedStatus.textOverlay.x,
+                    y: referencedStatus.textOverlay.y,
+                    scale: referencedStatus.textOverlay.scale,
+                } : undefined,
+                emojiSticker: referencedStatus.emojiSticker
+                    ? {
+                        emoji: referencedStatus.emojiSticker.emoji,
+                        x: referencedStatus.emojiSticker.x,
+                        y: referencedStatus.emojiSticker.y,
+                        scale: referencedStatus.emojiSticker.scale,
+                    }
+                    : undefined,
+                expiresAt: referencedStatus.expiresAt,
+            };
         }
 
         let replyTarget = null;
@@ -152,6 +279,8 @@ export const sendMessage = async (req, res) => {
             text: typeof text === "string" ? text.trim() : undefined,
             image: imageUrl,
             replyTo: replyTarget?._id || null,
+            statusReply: statusReplySnapshot,
+            clientRequestId: statusReply ? clientRequestId : undefined,
             ...mediaFields,
         })
 
@@ -173,6 +302,22 @@ export const sendMessage = async (req, res) => {
 
         res.status(201).json(populatedMessage)
     } catch (error) {
+        if (error.code === 11000 && clientRequestId && senderId && recipientId) {
+            const existingMessage = await Message.findOne({
+                Sender: senderId,
+                Reciever: recipientId,
+                clientRequestId,
+            }).lean();
+            if (existingMessage) {
+                if (
+                    String(existingMessage.text || "") !== String(req.body.text || "").trim() ||
+                    String(existingMessage.statusReply?.statusId) !== String(req.body.statusReply?.statusId)
+                ) {
+                    return res.status(409).json({ message: "This request ID was already used" });
+                }
+                return res.status(200).json(existingMessage);
+            }
+        }
         console.error("Error in sendMessage", error);
         res.status(error.status || 500).json({
             message: error.status ? error.message : "Internal Server Error",
@@ -270,6 +415,9 @@ export const deleteMessageForMe = async (req, res) => {
         if (![message.Sender, message.Reciever].some((id) => String(id) === String(userId))) {
             return res.status(403).json({ message: "You are not a participant in this conversation" });
         }
+        if (String(message.Sender) !== String(userId)) {
+            return res.status(403).json({ message: "You can only delete your own messages" });
+        }
 
         await Message.updateOne(
             { _id: message._id },
@@ -310,6 +458,9 @@ export const pinMessage = async (req, res) => {
         if (!message) return res.status(404).json({ message: "Message not found" });
         if (![message.Sender, message.Reciever].some((id) => String(id) === String(userId))) {
             return res.status(403).json({ message: "You are not a participant in this conversation" });
+        }
+        if (String(message.Sender) !== String(userId)) {
+            return res.status(403).json({ message: "You can only pin your own messages" });
         }
         if (message.isDeleted) {
             return res.status(400).json({ message: "Deleted messages cannot be pinned" });
@@ -406,7 +557,7 @@ export const getChatsPartners = async (req, res) => {
         ]);
         const chatPartnerIds = activity.map(({ _id }) => _id);
         const chatPartners = await User.find({ _id: { $in: chatPartnerIds } })
-            .select("fullName username profilepic bio profession createdAt")
+            .select("fullName username profilepic bio profession email phoneNumber createdAt lastSeenAt profilePrivacy")
             .lean();
         const activityById = new Map(activity.map((item) => [String(item._id), item]));
         const partnersById = new Map(chatPartners.map((user) => [String(user._id), user]));
@@ -416,7 +567,7 @@ export const getChatsPartners = async (req, res) => {
                 const item = activityById.get(String(id));
                 return user && item
                     ? {
-                        ...user,
+                        ...serializeContactProfile(user, true),
                         unreadCount: item.unreadCount,
                         lastMessage: {
                             _id: item.lastMessage._id,
@@ -443,10 +594,20 @@ export const getChatsPartners = async (req, res) => {
 
 export const getUserProfile = async (req, res) => {
     try {
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: "Invalid profile user" });
+        }
         const user = await User.findById(req.params.id)
-            .select("fullName username profilepic bio profession createdAt");
+            .select("fullName username profilepic bio profession email phoneNumber createdAt lastSeenAt profilePrivacy")
+            .lean();
         if (!user) return res.status(404).json({ message: "User not found" });
-        res.status(200).json(user);
+        const isContact = String(req.user._id) === String(user._id) || Boolean(await Message.exists({
+            $or: [
+                { Sender: req.user._id, Reciever: user._id },
+                { Sender: user._id, Reciever: req.user._id },
+            ],
+        }));
+        res.status(200).json(serializeContactProfile(user, isContact));
     } catch (error) {
         res.status(500).json({ message: "Internal server error" });
     }

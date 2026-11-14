@@ -1,14 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     ChevronLeft,
     ChevronRight,
     Eye,
     MessageCircle,
+    Music2,
     MoreVertical,
     Pause,
     Play,
     Send,
     ShieldCheck,
+    Smile,
     Trash2,
     X,
 } from "lucide-react";
@@ -18,6 +20,7 @@ import { useChatStore } from "../store/useChatStore";
 import { useStatusStore } from "../store/useStatusStore";
 
 const IMAGE_DURATION_MS = 6_000;
+const EmojiPicker = lazy(() => import("emoji-picker-react"));
 const reactions = [
     { emoji: "❤️", label: "Love" },
     { emoji: "👍", label: "Like" },
@@ -26,6 +29,9 @@ const reactions = [
     { emoji: "😮", label: "Surprised" },
     { emoji: "👏", label: "Clap" },
 ];
+const statusMusicWave = Array.from({ length: 28 }, (_, index) =>
+    7 + Math.round((Math.sin(index * 2.21) + 1) * 13 + (index % 5) * 1.5)
+);
 
 const formatStatusTime = (createdAt) => {
     const date = new Date(createdAt);
@@ -56,12 +62,14 @@ const StatusViewer = () => {
     const [videoErrorStatusId, setVideoErrorStatusId] = useState(null);
     const [viewerListState, setViewerListState] = useState(null);
     const [isLoadingViewers, setIsLoadingViewers] = useState(false);
+    const [musicPlayback, setMusicPlayback] = useState({ statusId: null, playing: false });
     const [menuState, setMenuState] = useState({ statusId: null, open: false });
     const [isClosing, setIsClosing] = useState(false);
     const groupIndex = statusGroups.findIndex((group) => String(group.user?._id) === String(userId));
     const group = groupIndex >= 0 ? statusGroups[groupIndex] : null;
     const status = group?.statuses[statusIndex];
     const statusId = status?._id;
+    const isMusicPlaying = musicPlayback.statusId === statusId && musicPlayback.playing;
     const paused = Boolean(statusId && pauseState?.statusId === statusId && pauseState?.paused);
     const isMenuOpen = Boolean(
         statusId !== undefined &&
@@ -84,6 +92,21 @@ const StatusViewer = () => {
         ? viewerListState.viewers
         : null;
     const videoRef = useRef(null);
+    const musicRef = useRef(null);
+    const statusReplySnapshot = useMemo(() => status ? ({
+        statusId: status._id,
+        ownerId: group?.user?._id,
+        ownerName: group?.user?.fullName || "Contact",
+        type: status.type,
+        text: status.text || "",
+        background: status.background,
+        mediaUrl: status.mediaUrl,
+        mediaType: status.mediaType,
+        music: status.music,
+        textOverlay: status.textOverlay,
+        emojiSticker: status.emojiSticker,
+        expiresAt: status.expiresAt,
+    }) : null, [group?.user?._id, group?.user?.fullName, status]);
     const reportedVideoErrorRef = useRef(null);
     const advanceTimerRef = useRef(null);
     const closeTimerRef = useRef(null);
@@ -100,6 +123,10 @@ const StatusViewer = () => {
     const pauseCurrentVideo = useCallback(() => {
         const video = videoRef.current;
         if (video && !video.paused) video.pause();
+        const music = musicRef.current;
+        if (music && !music.paused) {
+            music.pause();
+        }
     }, []);
 
     const handleClose = useCallback(() => {
@@ -208,6 +235,14 @@ const StatusViewer = () => {
 
     useEffect(() => () => {
         if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+        const video = videoRef.current;
+        if (video) video.pause();
+        const music = musicRef.current;
+        if (music) {
+            music.pause();
+            music.removeAttribute("src");
+            music.load();
+        }
     }, []);
 
     if (!userId || !status || !group) return null;
@@ -224,12 +259,38 @@ const StatusViewer = () => {
                             toast.error("Video playback could not start");
                         });
                     }
+                    const music = musicRef.current;
+                    if (music?.paused && status.music?.url) {
+                        if (music.currentTime >= status.music.clipEnd) {
+                            music.currentTime = status.music.clipStart;
+                        }
+                        void music.play().catch(() => {
+                            toast.error("Status music could not be played");
+                        });
+                    }
                 } catch {
                     toast.error("Video playback could not start");
                 }
             } else {
                 video.pause();
             }
+            const music = musicRef.current;
+            if (music && !music.paused) music.pause();
+            return;
+        }
+        const music = musicRef.current;
+        if (music && status.music?.url) {
+            if (!music.paused) {
+                music.pause();
+                updatePaused(true);
+                return;
+            }
+            if (music.currentTime >= status.music.clipEnd) music.currentTime = status.music.clipStart;
+            void music.play().catch(() => {
+                updatePaused(false);
+                toast.error("Status music could not be played");
+            });
+            updatePaused(true);
             return;
         }
         updatePaused((current) => !current);
@@ -273,6 +334,43 @@ const StatusViewer = () => {
         touchStartXRef.current = null;
     };
 
+    const toggleStatusMusic = async () => {
+        const music = musicRef.current;
+        const track = status?.music;
+        if (!music || !track?.url) {
+            toast.error("Status music is unavailable");
+            return;
+        }
+        if (!music.paused) {
+            music.pause();
+            setMusicPlayback({ statusId, playing: false });
+            if (status.type !== "video") updatePaused(false);
+            return;
+        }
+        if (music.currentTime < track.clipStart || music.currentTime >= track.clipEnd) {
+            music.currentTime = track.clipStart;
+        }
+        music.volume = track.volume ?? 1;
+        try {
+            await music.play();
+            setMusicPlayback({ statusId, playing: true });
+        } catch {
+            setMusicPlayback({ statusId, playing: false });
+            if (status.type !== "video") updatePaused(false);
+            toast.error("Status music could not be played");
+        }
+    };
+
+    const handleStatusMusicTime = () => {
+        const music = musicRef.current;
+        const track = status?.music;
+        if (!music || !track || music.currentTime < track.clipEnd) return;
+        music.pause();
+        music.currentTime = track.clipStart;
+        setMusicPlayback({ statusId, playing: false });
+        updatePaused(false);
+    };
+
     const privacyLabel = isOwner
         ? status.visibility === "only"
             ? "Selected contacts"
@@ -314,9 +412,9 @@ const StatusViewer = () => {
                 </div>
 
                 <header className="hama-status-viewer-header">
-                    <img src={group.user.profilepic || "/avatar.jpg"} alt="" />
+                    <img src={group.user?.profilepic || "/avatar.jpg"} alt="" />
                     <div className="hama-status-author">
-                        <strong>{group.user.fullName}</strong>
+                        <strong>{group.user?.fullName || "Contact"}</strong>
                         <span>
                             <time dateTime={status.createdAt}>{formatStatusTime(status.createdAt)}</time>
                             <span className="hama-status-privacy" title={privacyLabel}>
@@ -406,6 +504,11 @@ const StatusViewer = () => {
                                         toast.error("This status video could not be loaded");
                                     }
                                 }}
+                                onLoadedMetadata={(event) => {
+                                    if (status.music) {
+                                        event.currentTarget.volume = status.music.originalVolume ?? 1;
+                                    }
+                                }}
                                 onPlay={() => updatePaused(false)}
                                 onPause={() => updatePaused(true)}
                                 onTimeUpdate={(event) => {
@@ -421,6 +524,92 @@ const StatusViewer = () => {
                                     setVideoProgressState({ statusId: status._id, progress: 1 });
                                     nextStatus();
                                 }}
+                            />
+                        )}
+                        {status.type !== "text" && status.textOverlay?.text && (
+                            <span
+                                className={`hama-status-viewer-text-overlay hama-status-viewer-text-overlay--${status.textOverlay.color || "white"} hama-status-viewer-font--${status.textOverlay.font || "sans"}`}
+                                style={{
+                                    left: `${status.textOverlay.x ?? 50}%`,
+                                    top: `${status.textOverlay.y ?? 24}%`,
+                                    transform: `translate(-50%, -50%) scale(${status.textOverlay.scale ?? 1})`,
+                                }}
+                            >
+                                {status.textOverlay.text}
+                            </span>
+                        )}
+                        {status.type !== "text" && status.emojiSticker?.emoji && (
+                            <span
+                                className="hama-status-viewer-emoji"
+                                style={{
+                                    left: `${status.emojiSticker.x ?? 50}%`,
+                                    top: `${status.emojiSticker.y ?? 50}%`,
+                                    transform: `translate(-50%, -50%) scale(${status.emojiSticker.scale ?? 1})`,
+                                }}
+                            >
+                                {status.emojiSticker.emoji}
+                            </span>
+                        )}
+                        {status.type !== "text" && status.music?.url && (
+                            <button
+                                type="button"
+                                className={`hama-status-viewer-music hama-status-viewer-music--${status.music.displayStyle || "compact"} ${isMusicPlaying ? "is-playing" : ""}`}
+                                style={{
+                                    left: `${status.music.x ?? 50}%`,
+                                    top: `${status.music.y ?? 76}%`,
+                                    transform: `translate(-50%, -50%) scale(${status.music.scale ?? 1})`,
+                                }}
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    void toggleStatusMusic();
+                                }}
+                                aria-label={`${isMusicPlaying ? "Pause" : "Play"} ${status.music.title}`}
+                            >
+                                {["album", "sticker"].includes(status.music.displayStyle) && (
+                                    status.music.artworkUrl
+                                        ? <img src={status.music.artworkUrl} alt="" />
+                                        : <span className="hama-status-viewer-music-cover"><Music2 size={18} /></span>
+                                )}
+                                <span>
+                                    <strong>{status.music.title}</strong>
+                                    {status.music.displayStyle !== "minimal" && <small>{status.music.artist}</small>}
+                                    {status.music.displayStyle === "waveform" && (
+                                        <span className="hama-status-viewer-music-wave">
+                                            {statusMusicWave.map((height, index) => (
+                                                <i key={index} style={{ height }} />
+                                            ))}
+                                        </span>
+                                    )}
+                                </span>
+                            </button>
+                        )}
+                        {status.type !== "text" && status.music?.url && (
+                            <audio
+                                ref={musicRef}
+                                src={status.music.url}
+                                preload="metadata"
+                                onLoadedMetadata={(event) => {
+                                    const audio = event.currentTarget;
+                                    audio.volume = status.music.volume ?? 1;
+                                    if (Number.isFinite(audio.duration) && status.music.clipStart < audio.duration) {
+                                        audio.currentTime = status.music.clipStart;
+                                    }
+                                }}
+                                onTimeUpdate={handleStatusMusicTime}
+                                onPlay={() => {
+                                    setMusicPlayback({ statusId, playing: true });
+                                    if (status.type !== "video") updatePaused(true);
+                                }}
+                                onPause={() => {
+                                    setMusicPlayback({ statusId, playing: false });
+                                }}
+                                onEnded={() => {
+                                    const audio = musicRef.current;
+                                    if (audio) audio.currentTime = status.music.clipStart;
+                                    setMusicPlayback({ statusId, playing: false });
+                                    if (status.type !== "video") updatePaused(false);
+                                }}
+                                onError={() => toast.error("Status music could not be loaded")}
                             />
                         )}
                         {status.type === "video" && videoErrorStatusId === status._id && (
@@ -494,6 +683,7 @@ const StatusViewer = () => {
                             <StatusReplyForm
                                 key={status._id}
                                 recipient={group.user}
+                                status={statusReplySnapshot}
                                 sendMessageToUser={sendMessageToUser}
                             />
                         )}
@@ -504,21 +694,36 @@ const StatusViewer = () => {
     );
 };
 
-const StatusReplyForm = ({ recipient, sendMessageToUser }) => {
+const StatusReplyForm = ({ recipient, status, sendMessageToUser }) => {
     const [replyText, setReplyText] = useState("");
     const [isSending, setIsSending] = useState(false);
+    const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+    const requestIdRef = useRef(null);
 
     const sendReply = async (event) => {
         event.preventDefault();
         const text = replyText.trim();
-        if (!text || isSending) return;
+        if (!text || isSending || !status?._id) return;
         setIsSending(true);
-        const sent = await sendMessageToUser(recipient, { text });
-        setIsSending(false);
+        const clientRequestId = requestIdRef.current ||
+            (globalThis.crypto?.randomUUID?.() ||
+                `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+        requestIdRef.current = clientRequestId;
+        const sent = await sendMessageToUser(recipient, {
+            text,
+            statusReply: { statusId: status._id },
+            clientRequestId,
+        });
         if (sent) {
             setReplyText("");
+            requestIdRef.current = null;
+            setShowEmojiPicker(false);
             toast.success("Reply sent");
+            setIsSending(false);
+            useStatusStore.getState().closeViewer();
+            return;
         }
+        setIsSending(false);
     };
 
     return (
@@ -526,11 +731,41 @@ const StatusReplyForm = ({ recipient, sendMessageToUser }) => {
             <MessageCircle size={21} aria-hidden="true" />
             <input
                 value={replyText}
-                onChange={(event) => setReplyText(event.target.value)}
+                onChange={(event) => {
+                    if (event.target.value !== replyText) requestIdRef.current = null;
+                    setReplyText(event.target.value);
+                }}
                 placeholder={`Reply to ${recipient.fullName || "this person"}...`}
                 maxLength={2000}
                 aria-label={`Reply to ${recipient.fullName || "this person"}`}
             />
+            <div className="hama-status-reply-emoji-wrap">
+                <button
+                    type="button"
+                    className="hama-status-reply-emoji-button"
+                    onClick={() => setShowEmojiPicker((current) => !current)}
+                    aria-label="Add emoji"
+                    aria-expanded={showEmojiPicker}
+                >
+                    <Smile size={19} />
+                </button>
+                {showEmojiPicker && (
+                    <div className="hama-status-reply-emoji-picker">
+                        <Suspense fallback={<div className="hama-status-emoji-loading">Loading emoji…</div>}>
+                            <EmojiPicker
+                                onEmojiClick={(emojiData) => setReplyText((current) =>
+                                    `${current}${emojiData.emoji}`.slice(0, 2000)
+                                )}
+                                width={290}
+                                height={350}
+                                lazyLoadEmojis
+                                searchDisabled={false}
+                                previewConfig={{ showPreview: false }}
+                            />
+                        </Suspense>
+                    </div>
+                )}
+            </div>
             <button type="submit" disabled={!replyText.trim() || isSending} aria-label="Send status reply">
                 <Send size={18} />
             </button>

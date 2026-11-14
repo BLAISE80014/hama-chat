@@ -12,8 +12,11 @@ const allowedMimeTypes = new Set([
     "audio/webm",
     "audio/ogg",
     "audio/mp4",
+    "audio/mp3",
     "audio/mpeg",
     "audio/wav",
+    "audio/x-wav",
+    "audio/wave",
     "audio/aac",
     "application/pdf",
     "application/msword",
@@ -109,7 +112,7 @@ export const uploadMediaData = async ({
         mediaName: normalizeName(mediaName, fallbackName),
         mediaMimeType: mimeType,
         mediaSize: bytes.length,
-        mediaDuration: undefined,
+        mediaDuration: Number.isFinite(upload.duration) ? upload.duration : undefined,
     };
 };
 

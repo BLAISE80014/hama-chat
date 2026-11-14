@@ -89,7 +89,7 @@ const Chatpage = () => {
         <div className="hama-brand">
           <span className="hama-brand-mark"><MessageCircleMore size={25} /></span>
           <span className="hama-brand-copy">
-            <strong>Vibra Chat</strong>
+            <strong>YAPYAP</strong>
             <small>Chat · Connect · Share</small>
           </span>
         </div>
@@ -120,10 +120,10 @@ const Chatpage = () => {
       </div>
 
       <div className="hama-left-footer">
-        <div className="hama-premium-banner" aria-label="Vibra Chat Premium">
+        <div className="hama-premium-banner" aria-label="YAPYAP Premium">
           <span className="hama-premium-crown"><Crown size={24} fill="currentColor" /></span>
           <span>
-            <strong>Vibra Chat Premium</strong>
+            <strong>YAPYAP Premium</strong>
             <small>Chat better, together!</small>
           </span>
           <ChevronRight size={20} aria-hidden="true" />
@@ -167,7 +167,7 @@ const Chatpage = () => {
               <div className="hama-brand">
                 <span className="hama-brand-mark"><MessageCircleMore size={23} /></span>
                 <span className="hama-brand-copy">
-                  <strong>Vibra Chat</strong>
+                  <strong>YAPYAP</strong>
                   <small>Connect · Chat · Share</small>
                 </span>
               </div>

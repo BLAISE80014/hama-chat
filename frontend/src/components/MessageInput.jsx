@@ -1,10 +1,16 @@
-import { FileText, Image as ImageIcon, Mic, Plus, Send, Shield, Smile, StopCircle, Trash2, XIcon } from 'lucide-react'
+import { FileText, Image as ImageIcon, Mic, Pause, Play, Plus, Send, Shield, Smile, StopCircle, XIcon } from 'lucide-react'
 import React, { Suspense, lazy, useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react'
 import { useChatStore } from '../store/useChatStore';
 import toast from 'react-hot-toast';
 import useWindowSize from '../hooks/useWindowSize';
 import { useAuthStore } from '../store/useAuthStore';
 import { insertAtSelection } from '../lib/insertAtSelection';
+import VoiceMessagePlayer from './VoiceMessagePlayer';
+import {
+    VOICE_WAVEFORM_BARS,
+    registerVoiceAudioPlayback,
+    releaseVoiceAudioPlayback,
+} from '../lib/voicePlayback';
 
 const EmojiPicker = lazy(() => import('emoji-picker-react'))
 const MAX_UPLOAD_BYTES = 3 * 1024 * 1024
@@ -26,7 +32,7 @@ const SUPPORTED_DOCUMENT_TYPES = new Set([
 ])
 
 const formatDuration = (seconds) => {
-    const minutes = Math.floor(seconds / 60).toString().padStart(2, '0')
+    const minutes = Math.floor(seconds / 60).toString()
     return `${minutes}:${(seconds % 60).toString().padStart(2, '0')}`
 }
 
@@ -74,9 +80,12 @@ const MessageInput = ({ replyTo, onCancelReply }) => {
     const recordingStreamRef = useRef(null);
     const recordingChunksRef = useRef([]);
     const recordingStartRef = useRef(0);
+    const recordingElapsedMsRef = useRef(0);
     const recordingTimerRef = useRef(null);
     const discardRecordingRef = useRef(false);
     const recordingRequestRef = useRef(0);
+    const FileInputRef = useRef(null);
+    const componentMountedRef = useRef(true);
 
 const stopTyping = useCallback(() => {
     if (typingTimeoutRef.current) {
@@ -170,16 +179,15 @@ useEffect(() => {
     return () => {
         stopTyping();
         clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
         discardRecordingRef.current = true;
         recordingRequestRef.current += 1;
         const recorder = mediaRecorderRef.current;
-        if (recorder?.state === 'recording') recorder.stop();
+        if (recorder && recorder.state !== 'inactive') recorder.stop();
         recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
     };
 }, [stopTyping]);
 
-    const FileInputRef = useRef(null);
-    const componentMountedRef = useRef(true);
     const [isSendingVoice, setIsSendingVoice] = useState(false);
 
 useEffect(() => {
@@ -207,25 +215,85 @@ const stopRecording = (discard = false) => {
     discardRecordingRef.current = discard;
     if (recordingState === 'requesting') {
         recordingRequestRef.current += 1;
+        recordingElapsedMsRef.current = 0;
+        setRecordingDuration(0);
         setRecordingState('idle');
         return;
     }
     clearInterval(recordingTimerRef.current);
     recordingTimerRef.current = null;
     const recorder = mediaRecorderRef.current;
-    if (recorder?.state === 'recording') {
+    if (recorder && (recorder.state === 'recording' || recorder.state === 'paused')) {
+        if (recorder.state === 'recording' && recordingStartRef.current) {
+            recordingElapsedMsRef.current += Date.now() - recordingStartRef.current;
+        }
+        recordingStartRef.current = 0;
         setRecordingState('processing');
-        recorder.stop();
+        try {
+            recorder.stop();
+        } catch (error) {
+            releaseRecordingStream();
+            recordingStartRef.current = 0;
+            recordingElapsedMsRef.current = 0;
+            recordingChunksRef.current = [];
+            setRecordingDuration(0);
+            setRecordingState('idle');
+            toast.error(error?.message || 'Could not finish the voice recording');
+        }
     } else {
         releaseRecordingStream();
         setRecordingState('idle');
+        recordingStartRef.current = 0;
+        recordingElapsedMsRef.current = 0;
         if (discard) setRecordingDuration(0);
     }
 };
 
+const startRecordingClock = () => {
+    clearInterval(recordingTimerRef.current);
+    recordingTimerRef.current = setInterval(() => {
+        if (!componentMountedRef.current) return;
+        const elapsedMs = recordingElapsedMsRef.current +
+            Math.max(0, Date.now() - recordingStartRef.current);
+        const elapsedSeconds = Math.min(60, Math.floor(elapsedMs / 1000));
+        setRecordingDuration(elapsedSeconds);
+        if (elapsedMs >= 60_000) stopRecording();
+    }, 200);
+};
+
+const pauseRecording = () => {
+    const recorder = mediaRecorderRef.current;
+    if (recordingState !== 'recording' || !recorder || recorder.state !== 'recording') return;
+    try {
+        recorder.pause();
+        recordingElapsedMsRef.current += Math.max(0, Date.now() - recordingStartRef.current);
+        recordingStartRef.current = 0;
+        clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+        setRecordingDuration(Math.min(60, Math.floor(recordingElapsedMsRef.current / 1000)));
+        setRecordingState('paused');
+    } catch (error) {
+        toast.error(error?.message || 'Could not pause the voice recording');
+    }
+};
+
+const resumeRecording = () => {
+    const recorder = mediaRecorderRef.current;
+    if (recordingState !== 'paused' || !recorder || recorder.state !== 'paused') return;
+    try {
+        recorder.resume();
+        recordingStartRef.current = Date.now();
+        setRecordingState('recording');
+        startRecordingClock();
+    } catch (error) {
+        toast.error(error?.message || 'Could not resume the voice recording');
+    }
+};
+
 const startRecording = async () => {
-    if (recordingState !== 'idle' || attachment || typeof MediaRecorder === 'undefined') {
-        if (typeof MediaRecorder === 'undefined') toast.error('Voice recording is not supported in this browser');
+    if (recordingState !== 'idle' || attachment) return;
+    if (typeof MediaRecorder === 'undefined') {
+        toast.error('Voice recording is not supported in this browser');
         return;
     }
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -236,6 +304,7 @@ const startRecording = async () => {
     setRecordingState('requesting');
     const requestId = ++recordingRequestRef.current;
     discardRecordingRef.current = false;
+    recordingElapsedMsRef.current = 0;
     setRecordingDuration(0);
     try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -260,11 +329,28 @@ const startRecording = async () => {
             if (event.data.size) recordingChunksRef.current.push(event.data);
         };
         recorder.onstop = () => {
-            const duration = Math.min(60, Math.max(1, Math.round((Date.now() - recordingStartRef.current) / 1000)));
+            if (recordingStartRef.current) {
+                recordingElapsedMsRef.current += Math.max(0, Date.now() - recordingStartRef.current);
+                recordingStartRef.current = 0;
+            }
+            const duration = Math.min(60, Math.max(1, Math.round(recordingElapsedMsRef.current / 1000)));
             const blob = new Blob(recordingChunksRef.current, { type: recorder.mimeType || supportedMimeType || 'audio/webm' });
             releaseRecordingStream();
+            if (!componentMountedRef.current) {
+                recordingChunksRef.current = [];
+                return;
+            }
             if (discardRecordingRef.current) {
                 recordingChunksRef.current = [];
+                recordingElapsedMsRef.current = 0;
+                setRecordingDuration(0);
+                setRecordingState('idle');
+                return;
+            }
+            if (!blob.size) {
+                toast.error('The voice recording is empty');
+                recordingChunksRef.current = [];
+                recordingElapsedMsRef.current = 0;
                 setRecordingDuration(0);
                 setRecordingState('idle');
                 return;
@@ -272,6 +358,7 @@ const startRecording = async () => {
             if (blob.size > MAX_UPLOAD_BYTES) {
                 toast.error('Voice recordings must be 3 MB or smaller');
                 recordingChunksRef.current = [];
+                recordingElapsedMsRef.current = 0;
                 setRecordingDuration(0);
                 setRecordingState('idle');
                 return;
@@ -286,6 +373,7 @@ const startRecording = async () => {
             setRecordingState('preview');
         };
         recorder.onerror = () => {
+            if (!componentMountedRef.current) return;
             discardRecordingRef.current = true;
             toast.error('Voice recording failed');
             stopRecording(true);
@@ -293,11 +381,7 @@ const startRecording = async () => {
         recordingStartRef.current = Date.now();
         recorder.start(250);
         setRecordingState('recording');
-        recordingTimerRef.current = setInterval(() => {
-            const elapsed = Math.floor((Date.now() - recordingStartRef.current) / 1000);
-            setRecordingDuration(Math.min(elapsed, 60));
-            if (elapsed >= 60) stopRecording();
-        }, 250);
+        startRecordingClock();
     } catch (error) {
         if (requestId !== recordingRequestRef.current) return;
         releaseRecordingStream();
@@ -313,8 +397,9 @@ const handleSendVoiceMessage = async () => {
     setIsSendingVoice(true);
     try {
         const mediaData = await readBlobAsDataUrl(voicePreview.blob);
+        if (!componentMountedRef.current) return;
         stopTyping();
-        sendMessage({
+        const sent = await sendMessage({
             text: text.trim(),
             mediaData,
             mediaType: 'voice',
@@ -324,16 +409,18 @@ const handleSendVoiceMessage = async () => {
             mediaDuration: voicePreview.duration,
             replyTo: replyTo?._id,
         });
+        if (!sent || !componentMountedRef.current) return;
         onCancelReply?.();
         setVoicePreview(null);
         setRecordingDuration(0);
+        recordingElapsedMsRef.current = 0;
         setRecordingState('idle');
         setText('');
         setShowEmojiPicker(false);
     } catch (error) {
         toast.error(error.message || 'Could not prepare the voice message');
     } finally {
-        setIsSendingVoice(false);
+        if (componentMountedRef.current) setIsSendingVoice(false);
     }
 };
 
@@ -464,9 +551,24 @@ const handleSendMessage = (e) => {
                     {attachment.type === 'image' ? (
                         <img src={attachment.data} alt="Attachment preview" />
                     ) : attachment.type === 'video' ? (
-                        <video src={attachment.data} controls playsInline aria-label="Video attachment preview" />
+                        <video
+                            src={attachment.data}
+                            controls
+                            playsInline
+                            onPlay={(event) => registerVoiceAudioPlayback(event.currentTarget)}
+                            onPause={(event) => releaseVoiceAudioPlayback(event.currentTarget)}
+                            onEnded={(event) => releaseVoiceAudioPlayback(event.currentTarget)}
+                            aria-label="Video attachment preview"
+                        />
                     ) : attachment.type === 'audio' ? (
-                        <audio src={attachment.data} controls aria-label="Audio attachment preview" />
+                        <audio
+                            src={attachment.data}
+                            controls
+                            onPlay={(event) => registerVoiceAudioPlayback(event.currentTarget)}
+                            onPause={(event) => releaseVoiceAudioPlayback(event.currentTarget)}
+                            onEnded={(event) => releaseVoiceAudioPlayback(event.currentTarget)}
+                            aria-label="Audio attachment preview"
+                        />
                     ) : (
                         <span><FileText size={20} />{attachment.name}</span>
                     )}
@@ -477,51 +579,80 @@ const handleSendMessage = (e) => {
             )}
 
             {recordingState !== 'idle' && recordingState !== 'preview' && (
-                <div className={`hama-recording-status ${recordingState === 'recording' ? 'is-recording' : ''}`}>
-                    {recordingState === 'recording' && <i aria-hidden="true" />}
-                    <span>
-                        {recordingState === 'requesting'
-                            ? 'Waiting for microphone permission...'
-                            : recordingState === 'processing'
-                                ? 'Preparing recording...'
-                                : `Recording ${formatDuration(recordingDuration)}`}
+                <div className={`hama-recording-status hama-recording-panel ${recordingState === 'recording' ? 'is-recording' : ''} ${recordingState === 'paused' ? 'is-paused' : ''}`}>
+                    <span className="hama-recording-mic" aria-hidden="true">
+                        {recordingState === 'recording' ? <i /> : <Mic size={18} />}
                     </span>
-                    {recordingState === 'recording' && (
-                        <button type="button" onClick={() => stopRecording()} aria-label="Stop recording">
-                            <StopCircle size={19} /> Stop
-                        </button>
+                    <div className="hama-recording-copy" aria-live="polite">
+                        <strong>
+                            {recordingState === 'requesting'
+                                ? 'Waiting for microphone'
+                                : recordingState === 'processing'
+                                    ? 'Preparing recording'
+                                    : recordingState === 'paused'
+                                        ? 'Recording paused'
+                                        : 'Recording voice message'}
+                        </strong>
+                        <span>{formatDuration(recordingDuration)} <small>/ 1:00</small></span>
+                    </div>
+                    {(recordingState === 'recording' || recordingState === 'paused') && (
+                        <div className="hama-recording-waveform" aria-hidden="true">
+                            {VOICE_WAVEFORM_BARS.map((height, index) => (
+                                <i
+                                    key={`${height}-${index}`}
+                                    style={{
+                                        height: `${Math.max(4, height * 0.75)}px`,
+                                        animationDelay: `${(index % 9) * -0.11}s`,
+                                    }}
+                                />
+                            ))}
+                        </div>
                     )}
-                    {(recordingState === 'recording' || recordingState === 'requesting') && (
-                        <button type="button" onClick={() => stopRecording(true)} aria-label="Cancel recording">
-                            <XIcon size={17} /> Cancel
-                        </button>
-                    )}
+                    <div className="hama-recording-actions">
+                        {recordingState === 'recording' && (
+                            <button type="button" onClick={pauseRecording} aria-label="Pause recording">
+                                <Pause size={17} /> Pause
+                            </button>
+                        )}
+                        {recordingState === 'paused' && (
+                            <button type="button" onClick={resumeRecording} aria-label="Resume recording">
+                                <Play size={17} fill="currentColor" /> Resume
+                            </button>
+                        )}
+                        {(recordingState === 'recording' || recordingState === 'paused') && (
+                            <button type="button" className="is-finish" onClick={() => stopRecording()} aria-label="Finish recording">
+                                <StopCircle size={17} /> Finish
+                            </button>
+                        )}
+                        {(recordingState === 'recording' || recordingState === 'paused' || recordingState === 'requesting') && (
+                            <button type="button" className="is-cancel" onClick={() => stopRecording(true)} aria-label="Discard recording">
+                                <XIcon size={17} /> Cancel
+                            </button>
+                        )}
+                    </div>
                 </div>
             )}
 
             {voicePreview && (
-                <div className="hama-voice-preview">
-                    <audio src={voicePreview.url} controls aria-label="Preview voice message" />
-                    <span>{formatDuration(voicePreview.duration)}</span>
-                    <button
-                        type="button"
-                        onClick={() => {
+                <div className="hama-voice-preview" aria-label="Recorded voice message preview">
+                    <VoiceMessagePlayer
+                        key={voicePreview.url}
+                        src={voicePreview.url}
+                        name="Voice message preview"
+                        duration={voicePreview.duration}
+                        avatar={authUser?.profilepic}
+                        senderName={authUser?.fullName || authUser?.username || 'You'}
+                        isOutgoing
+                        isPreview
+                        isSending={isSendingVoice}
+                        onDiscard={() => {
                             setVoicePreview(null);
                             setRecordingDuration(0);
+                            recordingElapsedMsRef.current = 0;
                             setRecordingState('idle');
                         }}
-                        aria-label="Delete voice recording"
-                    >
-                        <Trash2 size={18} />
-                    </button>
-                    <button
-                        type="button"
-                        onClick={handleSendVoiceMessage}
-                        disabled={isSendingVoice}
-                        aria-label="Send voice message"
-                    >
-                        <Send size={18} />
-                    </button>
+                        onSend={handleSendVoiceMessage}
+                    />
                 </div>
             )}
 
@@ -614,17 +745,34 @@ const handleSendMessage = (e) => {
 
                 <button
                     type="button"
-                    className={`hama-voice-record-button ${recordingState === 'recording' ? 'is-recording' : ''}`}
+                    className={`hama-voice-record-button ${recordingState === 'recording' ? 'is-recording' : ''} ${recordingState === 'paused' ? 'is-paused' : ''}`}
                     onClick={() => {
                         if (recordingState === 'recording') stopRecording();
+                        else if (recordingState === 'paused') resumeRecording();
                         else if (recordingState === 'requesting') stopRecording(true);
                         else startRecording();
                     }}
                     disabled={Boolean(voicePreview) || recordingState === 'processing'}
-                    aria-label={recordingState === 'recording' ? 'Stop recording' : 'Record voice message'}
-                    title={recordingState === 'recording' ? 'Stop recording' : 'Record voice message'}
+                    aria-label={recordingState === 'recording'
+                        ? 'Finish recording'
+                        : recordingState === 'paused'
+                            ? 'Resume recording'
+                            : recordingState === 'requesting'
+                                ? 'Cancel microphone request'
+                                : 'Record voice message'}
+                    title={recordingState === 'recording'
+                        ? 'Finish recording'
+                        : recordingState === 'paused'
+                            ? 'Resume recording'
+                            : recordingState === 'requesting'
+                                ? 'Cancel microphone request'
+                                : 'Record voice message'}
                 >
-                    {recordingState === 'recording' ? <StopCircle size={isMobile ? 19 : 21} /> : <Mic size={isMobile ? 19 : 21} />}
+                    {recordingState === 'recording'
+                        ? <StopCircle size={isMobile ? 19 : 21} />
+                        : recordingState === 'paused'
+                            ? <Play size={isMobile ? 18 : 20} fill="currentColor" />
+                            : <Mic size={isMobile ? 19 : 21} />}
                 </button>
 
                 <button

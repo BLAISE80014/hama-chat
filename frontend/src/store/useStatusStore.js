@@ -2,6 +2,7 @@ import { create } from "zustand";
 import toast from "react-hot-toast";
 import { axiosInstance } from "../lib/axios";
 import { useAuthStore } from "./useAuthStore";
+import { useChatStore } from "./useChatStore";
 
 let statusSocket = null;
 let statusHandlers = null;
@@ -153,6 +154,42 @@ export const useStatusStore = create((set, get) => ({
         activeViewerUserId: String(userId),
         activeViewerStatusIndex: statusIndex,
     }),
+    openStatusById: async (statusId) => {
+        try {
+            const response = await axiosInstance.get(`/statuses/${statusId}`);
+            const status = response.data.status;
+            if (!status?._id || !status.userId?._id) {
+                throw new Error("Invalid status response");
+            }
+            const statuses = [
+                ...get().statusGroups.flatMap((group) => group.statuses)
+                    .filter((item) => String(item._id) !== String(statusId)),
+                status,
+            ];
+            const statusGroups = groupStatuses(statuses);
+            set({ statusGroups });
+            const group = statusGroups.find((item) =>
+                String(item.user?._id) === String(status.userId._id)
+            );
+            const index = group?.statuses.findIndex(
+                (item) => String(item._id) === String(statusId)
+            );
+            if (!group || index == null || index < 0) {
+                throw new Error("Could not open this status");
+            }
+            useChatStore.getState().setActiveTab("status");
+            get().openViewer(status.userId._id, index);
+            return true;
+        } catch (error) {
+            if (error.response?.status === 404) {
+                toast.error("This status is no longer available");
+                return null;
+            } else {
+                toast.error(error.response?.data?.message || "Could not open status");
+            }
+            return false;
+        }
+    },
     setActiveViewerStatusIndex: (statusIndex) => set({ activeViewerStatusIndex: statusIndex }),
     closeViewer: () => set({ activeViewerUserId: null, activeViewerStatusIndex: 0 }),
 

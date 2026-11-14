@@ -23,6 +23,7 @@ const ChatList = ({ searchQuery = '' }) => {
     chats,
     messages,
     setSelectedUser,
+    setShowReceiverProfile,
     isUsersLoading,
     unreadMessages,
   } = useChatStore()
@@ -66,10 +67,21 @@ const ChatList = ({ searchQuery = '' }) => {
             key={chat._id}
             className={`hama-chat-row ${isSelected ? 'is-selected' : ''}`}
           >
-            <StatusAvatar user={chat} online={isOnline} className="hama-list-avatar" />
+            <StatusAvatar
+              user={chat}
+              online={isOnline}
+              className="hama-list-avatar"
+              onAvatarClick={() => {
+                setSelectedUser(chat)
+                setShowReceiverProfile(true)
+              }}
+            />
             <button
               type="button"
-              onClick={() => setSelectedUser(chat)}
+              onClick={(event) => {
+                setSelectedUser(chat)
+                if (event.target.closest('.hama-chat-row-name')) setShowReceiverProfile(true)
+              }}
               className="hama-chat-row-content"
               aria-current={isSelected ? 'true' : undefined}
             >

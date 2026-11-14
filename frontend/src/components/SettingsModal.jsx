@@ -6,6 +6,7 @@ import {
     Camera,
     Eye,
     EyeOff,
+    Globe2,
     KeyRound,
     Lock,
     LogOut,
@@ -27,6 +28,19 @@ const initialDetails = (user) => ({
     phoneNumber: user?.phoneNumber || '',
     bio: user?.bio || '',
     profession: user?.profession || '',
+});
+
+const defaultProfilePrivacy = {
+    profilePhoto: 'everyone',
+    about: 'everyone',
+    phoneNumber: 'contacts',
+    email: 'nobody',
+    lastSeen: 'contacts',
+};
+
+const profilePrivacyFrom = (user) => ({
+    ...defaultProfilePrivacy,
+    ...(user?.profilePrivacy || {}),
 });
 
 const formatMemberSince = (createdAt) => {
@@ -51,6 +65,7 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
     const [userDetails, setUserDetails] = useState(() => initialDetails(authUser));
     const [password, setPassword] = useState({ oldPassword: '', newPassword: '', confirmPassword: '' });
     const [showPass, setShowPass] = useState({ old: false, new: false, confirm: false });
+    const [profilePrivacy, setProfilePrivacy] = useState(() => profilePrivacyFrom(authUser));
     const [selectedImg, setSelectedImg] = useState(null);
     const [isPreviewOpen, setIsPreviewOpen] = useState(false);
     const fileInputRef = useRef(null);
@@ -108,6 +123,20 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
         if (success) setPassword({ oldPassword: '', newPassword: '', confirmPassword: '' });
     };
 
+    const beginPrivacySettings = () => {
+        setProfilePrivacy(profilePrivacyFrom(authUser));
+        setSection('privacy');
+    };
+
+    const handlePrivacySave = async (event) => {
+        event.preventDefault();
+        const success = await updateUserDetails({
+            ...initialDetails(authUser),
+            profilePrivacy,
+        });
+        if (success) setSection('profile');
+    };
+
     const currentImage = selectedImg || authUser?.profilepic || '/avatar.jpg';
 
     return (
@@ -120,9 +149,15 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
             <section className="hama-account-drawer" role="dialog" aria-modal="true" aria-labelledby="account-title">
                 <header className="hama-account-header">
                     <div>
-                        <span className="hama-account-eyebrow">VIBRA CHAT ACCOUNT</span>
+                        <span className="hama-account-eyebrow">YAPYAP ACCOUNT</span>
                         <h2 id="account-title">
-                            {section === 'profile' ? 'Your profile' : section === 'edit' ? 'Edit profile' : 'Account settings'}
+                        {section === 'profile'
+                            ? 'Your profile'
+                            : section === 'edit'
+                                ? 'Edit profile'
+                                : section === 'privacy'
+                                    ? 'Privacy settings'
+                                    : 'Account settings'}
                         </h2>
                     </div>
                     <button type="button" className="hama-account-close" onClick={onClose} aria-label="Close account panel">
@@ -192,6 +227,10 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
                                     <ShieldCheck size={17} />
                                     Account &amp; security
                                 </button>
+                                <button type="button" className="hama-account-secondary hama-account-privacy-action" onClick={beginPrivacySettings}>
+                                    <Eye size={17} />
+                                    Privacy settings
+                                </button>
                             </div>
 
                             <div className="hama-account-details">
@@ -213,7 +252,7 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
 
                     {section === 'edit' && (
                         <form className="hama-account-edit-form" onSubmit={handleUpdateDetails}>
-                            <p className="hama-account-form-hint">Update the details shown on your Vibra Chat account.</p>
+                            <p className="hama-account-form-hint">Update the details shown on your YAPYAP account.</p>
                             <AccountField
                                 icon={UserRound}
                                 label="Full name"
@@ -277,6 +316,56 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
                         </form>
                     )}
 
+                    {section === 'privacy' && (
+                        <form className="hama-account-privacy-form" onSubmit={handlePrivacySave}>
+                            <div className="hama-account-security-intro">
+                                <span><Globe2 size={22} /></span>
+                                <div>
+                                    <h3>Choose who can see your information</h3>
+                                    <p>Changes are applied by the server whenever someone opens your profile.</p>
+                                </div>
+                            </div>
+                            <PrivacyField
+                                label="Profile photo"
+                                value={profilePrivacy.profilePhoto}
+                                onChange={(value) => setProfilePrivacy({ ...profilePrivacy, profilePhoto: value })}
+                            />
+                            <PrivacyField
+                                label="About"
+                                value={profilePrivacy.about}
+                                onChange={(value) => setProfilePrivacy({ ...profilePrivacy, about: value })}
+                            />
+                            <PrivacyField
+                                label="Phone number"
+                                value={profilePrivacy.phoneNumber}
+                                onChange={(value) => setProfilePrivacy({ ...profilePrivacy, phoneNumber: value })}
+                            />
+                            <PrivacyField
+                                label="Email address"
+                                value={profilePrivacy.email}
+                                onChange={(value) => setProfilePrivacy({ ...profilePrivacy, email: value })}
+                            />
+                            <PrivacyField
+                                label="Last seen"
+                                value={profilePrivacy.lastSeen}
+                                onChange={(value) => setProfilePrivacy({ ...profilePrivacy, lastSeen: value })}
+                            />
+                            <div className="hama-account-privacy-note">
+                                <EyeOff size={16} />
+                                <span>“My contacts” means people you've exchanged messages with. Your email stays hidden by default.</span>
+                            </div>
+                            <div className="hama-account-form-actions">
+                                <button type="button" className="hama-account-secondary" onClick={() => setSection('profile')}>
+                                    Cancel
+                                </button>
+                                <button type="submit" className="hama-account-primary" disabled={isUpdatingProfile}>
+                                    <ShieldCheck size={16} />
+                                    {isUpdatingProfile ? 'Saving…' : 'Save privacy'}
+                                </button>
+                            </div>
+                        </form>
+                    )}
+
                     {section === 'security' && (
                         <div className="hama-account-security">
                             <button type="button" className="hama-account-back" onClick={() => setSection('profile')}>
@@ -319,10 +408,6 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
                                     {isUpdatingProfile ? 'Updating…' : 'Update password'}
                                 </button>
                             </form>
-                            <div className="hama-account-security-note">
-                                <ShieldCheck size={17} />
-                                <span>Privacy and notification controls are not currently provided by the account API.</span>
-                            </div>
                         </div>
                     )}
                 </div>
@@ -362,6 +447,17 @@ const AccountField = ({ icon, label, value, onChange, ...inputProps }) => (
                 aria-label={label}
             />
         </div>
+    </label>
+);
+
+const PrivacyField = ({ label, value, onChange }) => (
+    <label className="hama-account-privacy-field">
+        <span>{label}</span>
+        <select value={value} onChange={(event) => onChange(event.target.value)} aria-label={`${label} visibility`}>
+            <option value="everyone">Everyone</option>
+            <option value="contacts">My contacts</option>
+            <option value="nobody">Nobody</option>
+        </select>
     </label>
 );
 

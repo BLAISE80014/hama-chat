@@ -79,12 +79,12 @@ const Signup = () => {
           <div className="auth-logo">
             <span className="auth-logo-mark"><MessageCircleMore size={25} /></span>
             <span className="auth-logo-copy">
-              <strong>Vibra Chat</strong>
+              <strong>YAPYAP</strong>
               <span>Connect • Chat • Share</span>
             </span>
           </div>
           <div className="auth-brand-copy">
-            <h2>Join Vibra Chat Today!</h2>
+            <h2>Join YAPYAP Today!</h2>
             <p>Create your account and start chatting with the people who matter.</p>
           </div>
           <div className="auth-art" aria-hidden="true">
@@ -102,7 +102,7 @@ const Signup = () => {
         <section className="auth-form-panel">
           <header className="auth-form-heading">
             <h1>Create Account</h1>
-            <p>Join Vibra Chat and connect with others</p>
+            <p>Join YAPYAP and connect with others</p>
           </header>
           <form onSubmit={handleSubmit} className="auth-form auth-signup-form">
             <div className="auth-field">

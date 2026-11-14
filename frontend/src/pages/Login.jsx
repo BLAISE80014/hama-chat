@@ -75,7 +75,7 @@ const Login = () => {
           <div className="auth-logo">
             <span className="auth-logo-mark"><MessageCircleMore size={25} /></span>
             <span className="auth-logo-copy">
-              <strong>Vibra Chat</strong>
+              <strong>YAPYAP</strong>
               <span>Connect • Chat • Share</span>
             </span>
           </div>
@@ -101,7 +101,7 @@ const Login = () => {
         <section className="auth-form-panel">
           <header className="auth-form-heading">
             <h1>Welcome Back!</h1>
-            <p>Sign in to your Vibra Chat account</p>
+            <p>Sign in to your YAPYAP account</p>
           </header>
           <form onSubmit={handleSubmit} className="auth-form">
             <div className="auth-field">
