@@ -7,7 +7,23 @@ import NoChatHistoryPlaceHolder from "./NoChatHistoryPlaceHolder";
 import MessagesLoadingSkeleton from "./MessagesLoadingSkeleton";
 import MessageInput from "./MessageInput";
 import CallEventCard from "./CallEventCard";
-import { CheckCheck, Check, X, Download, Pause, Play } from "lucide-react";
+import {
+  CheckCheck,
+  Check,
+  X,
+  Download,
+  Pause,
+  Play,
+  MoreVertical,
+  Reply,
+  Forward,
+  Pin,
+  Copy,
+  Trash2,
+  RotateCcw,
+  ArrowUp,
+} from "lucide-react";
+import toast from "react-hot-toast";
 
 const waveformBars = [7, 11, 16, 10, 20, 13, 8, 17, 23, 12, 18, 9, 14, 21, 11, 7, 16, 24, 13, 18, 10, 15, 22, 8, 17, 12, 20, 9, 14, 19, 11, 7];
 
@@ -147,6 +163,11 @@ const ChatContainer = () => {
     markAsSeen,
     editMessage,
     deleteMessage,
+    pinMessage,
+    forwardMessage,
+    allcontacts,
+    getAllContacts,
+    isUsersLoading,
   } = useChatStore();
 
   const { authUser, socket } = useAuthStore();
@@ -158,6 +179,15 @@ const ChatContainer = () => {
   const [deletingMessage, setDeletingMessage] = useState(null);
   const [selectedReason, setSelectedReason] = useState("");
   const [editText, setEditText] = useState("");
+  const [deleteMode, setDeleteMode] = useState("delete");
+  const [replyTarget, setReplyTarget] = useState(null);
+  const [activeMessageMenu, setActiveMessageMenu] = useState(null);
+  const [forwardingMessage, setForwardingMessage] = useState(null);
+  const [forwardRecipients, setForwardRecipients] = useState([]);
+  const [forwardSearch, setForwardSearch] = useState("");
+  const [isForwarding, setIsForwarding] = useState(false);
+  const [highlightedMessageId, setHighlightedMessageId] = useState(null);
+  const highlightTimerRef = useRef(null);
 
   const typingTimeoutRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -205,6 +235,7 @@ const ChatContainer = () => {
       setDeletingMessage(e.detail);
       setShowDeleteModal(true);
       setSelectedReason("");
+      setDeleteMode("delete");
     };
 
     window.addEventListener("triggerEditMessage", handleEdit);
@@ -330,18 +361,175 @@ const ChatContainer = () => {
     setEditText("");
   };
 
-  const handleDeleteMessage = () => {
+  const handleDeleteMessage = async (requestedMode = deleteMode) => {
     if (!deletingMessage) return;
-
-    deleteMessage(deletingMessage._id, selectedReason);
+    const mode = requestedMode === "unsend" ? "everyone" : requestedMode;
+    const success = await deleteMessage(deletingMessage._id, mode, selectedReason);
+    if (!success) return;
     setShowDeleteModal(false);
     setDeletingMessage(null);
     setSelectedReason("");
+    setDeleteMode("delete");
   };
+
+  const scrollToMessage = useCallback((messageId) => {
+    if (!messageId) return;
+    const target = [...(messagesEndRef.current?.querySelectorAll("[data-message-id]") || [])]
+      .find((element) => element.dataset.messageId === String(messageId));
+    if (!target) {
+      toast.error("That message is not available in this conversation");
+      return;
+    }
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightedMessageId(String(messageId));
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = setTimeout(() => setHighlightedMessageId(null), 1700);
+  }, []);
+
+  const openMessageMenu = (message, x, y) => {
+    const menuWidth = 210;
+    const menuHeight = 310;
+    setActiveMessageMenu({
+      message,
+      x: Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8)),
+      y: Math.max(8, Math.min(y, window.innerHeight - menuHeight - 8)),
+    });
+  };
+
+  const closeMessageMenu = () => setActiveMessageMenu(null);
+
+  const startReply = (message) => {
+    setReplyTarget(message);
+    closeMessageMenu();
+    setSelectedMessage(null);
+  };
+
+  const startForward = (message) => {
+    setForwardingMessage(message);
+    setForwardRecipients([]);
+    setForwardSearch("");
+    closeMessageMenu();
+    setSelectedMessage(null);
+  };
+
+  const handlePin = async (message) => {
+    closeMessageMenu();
+    await pinMessage(message._id, !message.isPinned);
+  };
+
+  const handleCopy = async (message) => {
+    closeMessageMenu();
+    const content = message.text ||
+      (message.mediaType === "voice" ? "Voice message" :
+        message.mediaType === "video" ? "Video" :
+          message.mediaType === "image" || message.image ? "Photo" :
+            message.mediaType ? "Attachment" : "");
+    if (!content) {
+      toast.error("There is no text to copy");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(content);
+      toast.success("Message copied");
+    } catch {
+      toast.error("Could not copy this message");
+    }
+  };
+
+  const startDelete = (message, intent = "delete") => {
+    setDeletingMessage(message);
+    setDeleteMode(intent);
+    setSelectedReason("");
+    setShowDeleteModal(true);
+    closeMessageMenu();
+    setSelectedMessage(null);
+  };
+
+  const toggleForwardRecipient = (recipientId) => {
+    setForwardRecipients((current) => {
+      if (current.includes(recipientId)) return current.filter((id) => id !== recipientId);
+      if (current.length >= 20) {
+        toast.error("You can forward to up to 20 contacts at once");
+        return current;
+      }
+      return [...current, recipientId];
+    });
+  };
+
+  const submitForward = async () => {
+    if (!forwardingMessage || !forwardRecipients.length || isForwarding) return;
+    setIsForwarding(true);
+    const success = await forwardMessage(forwardingMessage._id, forwardRecipients);
+    setIsForwarding(false);
+    if (success) {
+      setForwardingMessage(null);
+      setForwardRecipients([]);
+    }
+  };
+
+  useEffect(() => {
+    if (forwardingMessage && !allcontacts.length) void getAllContacts();
+  }, [allcontacts.length, forwardingMessage, getAllContacts]);
+
+  useEffect(() => {
+    if (!activeMessageMenu) return undefined;
+    const closeOnOutsideClick = (event) => {
+      if (event.target.closest(".hama-message-action-menu")) return;
+      closeMessageMenu();
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") closeMessageMenu();
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [activeMessageMenu]);
+
+  useEffect(() => () => {
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+  }, []);
+
+  const pinnedMessage = messages.find((message) => message.isPinned && !message.isDeleted);
+  const messagePreview = (message) => message?.text ||
+    (message?.mediaType === "voice" ? "Voice message" :
+      message?.mediaType === "video" ? "Video" :
+        message?.mediaType === "image" || message?.image ? "Photo" :
+          message?.mediaType === "audio" ? "Audio" :
+            message?.mediaType ? "Attachment" : "Message");
+  const activeReplyTarget = replyTarget
+    ? messages.find((message) => String(message._id) === String(replyTarget._id)) || null
+    : null;
+  const matchingForwardContacts = allcontacts.filter((contact) =>
+    `${contact.fullName || ""} ${contact.username || ""}`
+      .toLowerCase()
+      .includes(forwardSearch.trim().toLowerCase())
+  );
 
   return (
     <div className="hama-chat-area">
       <ChatHeader />
+
+      {pinnedMessage && (
+        <button
+          type="button"
+          className="hama-pinned-banner"
+          onClick={() => scrollToMessage(pinnedMessage._id)}
+        >
+          <span className="hama-pinned-banner-icon"><Pin size={16} /></span>
+          <span className="hama-pinned-banner-copy">
+            <strong>
+              Pinned · {String(pinnedMessage.Sender) === String(authUser?._id)
+                ? "You"
+                : selectedUser?.fullName || "Contact"}
+            </strong>
+            <span>{messagePreview(pinnedMessage)}</span>
+          </span>
+          <ArrowUp size={16} className="hama-pinned-banner-arrow" />
+        </button>
+      )}
 
       {/* Message Box */}
       <div className="hama-message-scroll">
@@ -379,9 +567,14 @@ const ChatContainer = () => {
                     </div>
                   )}
                   <div
-                    className={`message-item chat ${
+                    data-message-id={message._id}
+                    className={`message-item chat hama-message-row ${
                       isMyMessage ? "chat-end" : "chat-start"
-                    }`}
+                    } ${String(highlightedMessageId) === String(message._id) ? "hama-message-highlight" : ""}`}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      openMessageMenu(message, event.clientX, event.clientY);
+                    }}
                     onClick={() => {
                       if (
                         !isMyMessage ||
@@ -396,54 +589,81 @@ const ChatContainer = () => {
                       );
                     }}
                   >
-                  <div
-                    className={`hama-bubble cursor-pointer transition-all ${
-                      isMyMessage ? "hama-bubble--sent" : "hama-bubble--received"
-                    } ${message.mediaType === "voice" ? "hama-bubble--voice" : ""} ${
-                      selectedMessageId === message._id
-                        ? "ring-2 ring-violet-400"
-                        : ""
-                    }`}
-                  >
-                    {/* Message Image */}
-                    {(message.image || (message.mediaType === "image" && (message.mediaUrl || message.mediaData))) && (
-                      <div className="relative group w-48">
-                        <img
-                          src={message.image || message.mediaUrl || message.mediaData}
-                          alt="message attachment"
-                          className="hama-message-image w-48 h-48 mb-2 cursor-pointer hover:opacity-90 transition-opacity"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setPreviewImage(message.image);
+                  <div className="hama-message-bubble-wrap">
+                    <div
+                      className={`hama-bubble cursor-pointer transition-all ${
+                        isMyMessage ? "hama-bubble--sent" : "hama-bubble--received"
+                      } ${message.mediaType === "voice" ? "hama-bubble--voice" : ""} ${
+                        selectedMessageId === message._id ? "ring-2 ring-violet-400" : ""
+                      }`}
+                    >
+                      {(message.forwardedFrom?.messageId ||
+                        message.forwardedFrom?.senderId ||
+                        message.forwardedFrom?.senderName) && !message.isDeleted && (
+                        <div className="hama-forwarded-label">
+                          <Forward size={13} />
+                          <span>
+                            Forwarded{message.forwardedFrom.senderName
+                              ? ` from ${message.forwardedFrom.senderName}`
+                              : ""}
+                          </span>
+                        </div>
+                      )}
+                      {message.replyTo && !message.isDeleted && typeof message.replyTo === "object" && (
+                        <button
+                          type="button"
+                          className="hama-reply-quote"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            scrollToMessage(message.replyTo?._id);
                           }}
-                        />
-
-                        <a
-                          href={message.image || message.mediaUrl || message.mediaData}
-                          download
-                          target="_blank"
-                          rel="noreferrer"
-                          className="absolute top-2 right-2 bg-violet-950/75 hover:bg-violet-900 text-white p-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
-                          onClick={(e) => e.stopPropagation()}
                         >
-                          <Download size={14} />
-                        </a>
-                      </div>
-                    )}
-
-                    {message.mediaType === "video" && (message.mediaUrl || message.mediaData) && (
-                      <video
-                        src={message.mediaUrl || message.mediaData}
-                        controls
-                        playsInline
-                        preload="metadata"
-                        className="hama-message-video"
-                        aria-label="Video attachment"
-                      />
-                    )}
-
-                    {message.mediaType === "voice" &&
-                      (message.mediaUrl || message.mediaData) && (
+                          <strong>
+                            {String(message.replyTo.Sender?._id || message.replyTo.Sender) === String(authUser?._id)
+                              ? "You"
+                              : message.replyTo.Sender?.fullName || selectedUser?.fullName || "Contact"}
+                          </strong>
+                          <span>
+                            {message.replyTo.isDeleted
+                              ? "This message was deleted"
+                              : messagePreview(message.replyTo)}
+                          </span>
+                        </button>
+                      )}
+                      {!message.isDeleted && (message.image || (message.mediaType === "image" && (message.mediaUrl || message.mediaData))) && (
+                        <div className="relative group w-48">
+                          <img
+                            src={message.image || message.mediaUrl || message.mediaData}
+                            alt="message attachment"
+                            className="hama-message-image w-48 h-48 mb-2 cursor-pointer hover:opacity-90 transition-opacity"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setPreviewImage(message.image || message.mediaUrl || message.mediaData);
+                            }}
+                          />
+                          <a
+                            href={message.image || message.mediaUrl || message.mediaData}
+                            download
+                            target="_blank"
+                            rel="noreferrer"
+                            className="absolute top-2 right-2 bg-violet-950/75 hover:bg-violet-900 text-white p-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <Download size={14} />
+                          </a>
+                        </div>
+                      )}
+                      {!message.isDeleted && message.mediaType === "video" && (message.mediaUrl || message.mediaData) && (
+                        <video
+                          src={message.mediaUrl || message.mediaData}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          className="hama-message-video"
+                          aria-label="Video attachment"
+                        />
+                      )}
+                      {!message.isDeleted && message.mediaType === "voice" && (message.mediaUrl || message.mediaData) && (
                         <VoiceMessagePlayer
                           src={message.mediaUrl || message.mediaData}
                           name={message.mediaName}
@@ -453,9 +673,7 @@ const ChatContainer = () => {
                           isOutgoing={isMyMessage}
                         />
                       )}
-
-                    {message.mediaType === "audio" &&
-                      (message.mediaUrl || message.mediaData) && (
+                      {!message.isDeleted && message.mediaType === "audio" && (message.mediaUrl || message.mediaData) && (
                         <div className="hama-audio-message">
                           <audio
                             src={message.mediaUrl || message.mediaData}
@@ -465,9 +683,7 @@ const ChatContainer = () => {
                           />
                         </div>
                       )}
-
-                    {(message.mediaType === "document" || message.mediaType === "other") &&
-                      (message.mediaUrl || message.mediaData) && (
+                      {!message.isDeleted && (message.mediaType === "document" || message.mediaType === "other") && (message.mediaUrl || message.mediaData) && (
                         <a
                           href={message.mediaUrl || message.mediaData}
                           download={message.mediaName || "shared-file"}
@@ -480,49 +696,46 @@ const ChatContainer = () => {
                           <Download size={15} aria-hidden="true" />
                         </a>
                       )}
-
-                    {/* Message Text */}
-                    {message.text && <p>{message.text}</p>}
-
-                    {/* Deleted Message */}
-                    {message.isDeleted && (
-                      <div className="hama-message-deleted italic text-sm px-1">
-                        🚫 Message removed
-                        {message.deleteReason && (
-                        <span className="text-xs ml-1">
-                            · {message.deleteReason}
-                          </span>
+                      {!message.isDeleted && message.text && <p>{message.text}</p>}
+                      {message.isDeleted && (
+                        <div className="hama-message-deleted italic text-sm px-1">
+                          This message was deleted
+                        </div>
+                      )}
+                      {message.isEdited && !message.isDeleted && (
+                        <span className="hama-message-edited text-xs italic"> (edited)</span>
+                      )}
+                      <div className="flex items-center justify-end gap-0.5 mt-0.5">
+                        {message.isPinned && !message.isDeleted && (
+                          <span className="hama-message-pin-indicator" title="Pinned"><Pin size={13} /></span>
                         )}
-                      </div>
-                    )}
-
-                    {/* Edited Badge */}
-                    {message.isEdited && (
-                      <span className="hama-message-edited text-xs italic">
-                        {" "}(edited)
-                      </span>
-                    )}
-
-                    {/* Timestamp and Seen Ticks */}
-                    <div className="flex items-center justify-end gap-0.5 mt-0.5">
-                      <p className="hama-message-time">
-                        {message.createdAt
-                          ? new Date(message.createdAt).toLocaleTimeString(
-                              [],
-                              {
+                        <p className="hama-message-time">
+                          {message.createdAt
+                            ? new Date(message.createdAt).toLocaleTimeString([], {
                                 hour: "2-digit",
                                 minute: "2-digit",
-                              }
-                            )
-                          : ""}
-                      </p>
-
-                      <SeenTicks
-                        message={message}
-                        isMyMessage={isMyMessage}
-                      />
+                              })
+                            : ""}
+                        </p>
+                        <SeenTicks message={message} isMyMessage={isMyMessage} />
+                      </div>
                     </div>
                   </div>
+                  {!message.isOptimistic && (
+                    <button
+                      type="button"
+                      className="hama-message-more"
+                      aria-label="Message actions"
+                      aria-haspopup="menu"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        openMessageMenu(message, rect.right + 4, rect.top);
+                      }}
+                    >
+                      <MoreVertical size={17} />
+                    </button>
+                  )}
                   </div>
                 </React.Fragment>
               );
@@ -603,19 +816,132 @@ const ChatContainer = () => {
         </div>
       )}
 
+      {activeMessageMenu && (
+        <div
+          className="hama-message-action-menu"
+          role="menu"
+          style={{ left: activeMessageMenu.x, top: activeMessageMenu.y }}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          {!activeMessageMenu.message.isDeleted && (
+            <>
+              <button role="menuitem" onClick={() => startReply(activeMessageMenu.message)}>
+                <Reply size={16} /> Reply
+              </button>
+              <button role="menuitem" onClick={() => startForward(activeMessageMenu.message)}>
+                <Forward size={16} /> Forward
+              </button>
+              <button role="menuitem" onClick={() => void handlePin(activeMessageMenu.message)}>
+                <Pin size={16} /> {activeMessageMenu.message.isPinned ? "Unpin message" : "Pin message"}
+              </button>
+              <button role="menuitem" onClick={() => void handleCopy(activeMessageMenu.message)}>
+                <Copy size={16} /> Copy
+              </button>
+            </>
+          )}
+          <button role="menuitem" onClick={() => startDelete(activeMessageMenu.message, "delete")}>
+            <Trash2 size={16} /> Delete
+          </button>
+          {String(activeMessageMenu.message.Sender) === String(authUser?._id) &&
+            !activeMessageMenu.message.isDeleted && (
+              <button
+                role="menuitem"
+                className="is-destructive"
+                onClick={() => startDelete(activeMessageMenu.message, "unsend")}
+              >
+                <RotateCcw size={16} /> Unsend for everyone
+              </button>
+            )}
+        </div>
+      )}
+
+      {forwardingMessage && (
+        <div
+          className="hama-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setForwardingMessage(null);
+          }}
+        >
+          <section className="hama-forward-dialog" role="dialog" aria-modal="true" aria-labelledby="hama-forward-title">
+            <header>
+              <div>
+                <h3 id="hama-forward-title">Forward message</h3>
+                <p>Choose one or more contacts</p>
+              </div>
+              <button type="button" onClick={() => setForwardingMessage(null)} aria-label="Close forward dialog">
+                <X size={19} />
+              </button>
+            </header>
+            <div className="hama-forward-preview">
+              <Forward size={15} />
+              <span>{messagePreview(forwardingMessage)}</span>
+            </div>
+            <input
+              className="hama-forward-search"
+              type="search"
+              value={forwardSearch}
+              onChange={(event) => setForwardSearch(event.target.value)}
+              placeholder="Search contacts"
+              aria-label="Search contacts to forward to"
+            />
+            <div className="hama-forward-contact-list">
+              {isUsersLoading ? (
+                <p className="hama-forward-empty">Loading contacts...</p>
+              ) : matchingForwardContacts.map((contact) => {
+                const id = String(contact._id);
+                const selected = forwardRecipients.includes(id);
+                return (
+                  <button
+                    type="button"
+                    key={id}
+                    className={`hama-forward-contact ${selected ? "is-selected" : ""}`}
+                    onClick={() => toggleForwardRecipient(id)}
+                  >
+                    <img src={contact.profilepic || "/avatar.jpg"} alt="" />
+                    <span><strong>{contact.fullName || contact.username}</strong><small>@{contact.username}</small></span>
+                    <i aria-hidden="true">{selected ? "✓" : ""}</i>
+                  </button>
+                );
+              })}
+              {!isUsersLoading && !matchingForwardContacts.length && (
+                <p className="hama-forward-empty">
+                  {allcontacts.length ? "No contacts match your search." : "No contacts are available to forward to."}
+                </p>
+              )}
+            </div>
+            <footer>
+              <span>{forwardRecipients.length ? `${forwardRecipients.length} selected` : "Select recipients"}</span>
+              <button
+                type="button"
+                className="hama-forward-submit"
+                disabled={!forwardRecipients.length || isForwarding}
+                onClick={() => void submitForward()}
+              >
+                <Forward size={16} /> {isForwarding ? "Forwarding..." : "Forward"}
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
+
       {/* Delete Message Modal */}
       {showDeleteModal && deletingMessage && (
         <div className="hama-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="hama-delete-modal rounded-xl p-5 w-80 flex flex-col gap-3 shadow-xl">
             <h3 className="font-semibold text-base">
-              Delete Message
+              {deleteMode === "unsend" ? "Unsend message?" : "Delete message?"}
             </h3>
-
             <p className="text-sm">
-              Select a reason (optional):
+              {deleteMode === "unsend"
+                ? "This removes your message for everyone in this conversation."
+                : "Choose whether to remove this message just for you or for everyone."}
             </p>
 
-            {["Sent by mistake", "Wrong person", "Private"].map((reason) => (
+            {(deleteMode === "unsend" || deleteMode === "everyone" ||
+              (deleteMode === "delete" && String(deletingMessage.Sender) === String(authUser?._id))) && (
+              <>
+                <p className="text-sm">Select a reason (optional):</p>
+                {["Sent by mistake", "Wrong person", "Private"].map((reason) => (
               <button
                 key={reason}
                 onClick={() => setSelectedReason(reason)}
@@ -630,23 +956,43 @@ const ChatContainer = () => {
                 {reason === "Private" && "🔒 "}
                 {reason}
               </button>
-            ))}
+                ))}
+              </>
+            )}
 
-            <div className="flex gap-2 mt-2">
+            <div className="hama-delete-actions">
+              {deleteMode === "unsend" ? (
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteMessage("unsend")}
+                  className="is-destructive"
+                >
+                  Unsend for everyone
+                </button>
+              ) : (
+                <>
+                  <button type="button" onClick={() => void handleDeleteMessage("me")}>
+                    Delete for me
+                  </button>
+                  {String(deletingMessage.Sender) === String(authUser?._id) && (
+                    <button
+                      type="button"
+                      className="is-destructive"
+                      onClick={() => void handleDeleteMessage("everyone")}
+                    >
+                      Delete for everyone
+                    </button>
+                  )}
+                </>
+              )}
               <button
-                onClick={handleDeleteMessage}
-                className="flex-1 bg-violet-700 hover:bg-violet-600 text-white py-2 rounded-lg text-sm font-semibold"
-              >
-                Delete
-              </button>
-
-              <button
+                type="button"
                 onClick={() => {
                   setShowDeleteModal(false);
                   setDeletingMessage(null);
                   setSelectedReason("");
+                  setDeleteMode("delete");
                 }}
-                className="flex-1 bg-violet-100 hover:bg-violet-200 text-violet-800 py-2 rounded-lg text-sm"
               >
                 Cancel
               </button>
@@ -667,7 +1013,7 @@ const ChatContainer = () => {
         </div>
       )}
 
-      <MessageInput />
+      <MessageInput replyTo={activeReplyTarget} onCancelReply={() => setReplyTarget(null)} />
     </div>
   );
 };

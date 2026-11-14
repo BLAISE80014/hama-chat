@@ -30,7 +30,8 @@ const ChatList = ({ searchQuery = '' }) => {
   const onlineIds = new Set(onlineUsers.map(String))
   const query = searchQuery.trim().toLocaleLowerCase()
   const visibleChats = chats.filter((chat) =>
-    chat.fullName?.toLocaleLowerCase().includes(query)
+    chat.fullName?.toLocaleLowerCase().includes(query) ||
+    chat.username?.toLocaleLowerCase().includes(query)
   )
 
   useEffect(() => {

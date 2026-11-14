@@ -3013,7 +3013,7 @@ body {
   overflow-wrap: anywhere;
 }
 
-.hama-status-caption {
+.hama-status-content > .hama-status-caption {
   position: absolute;
   right: 0;
   bottom: 43px;
@@ -5171,4 +5171,1850 @@ body {
   .hama-profile-drawer--docked {
     animation: none;
   }
+}
+
+.hama-profile-copy {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.hama-profile-copy:focus-visible {
+  border-radius: 6px;
+  outline: 2px solid #c4a4ff;
+  outline-offset: 3px;
+}
+
+.hama-account-backdrop {
+  position: fixed;
+  z-index: 50;
+  inset: 0;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(31, 16, 53, .42);
+  backdrop-filter: blur(7px);
+  animation: hama-account-fade-in .18s ease-out;
+}
+
+.hama-account-drawer {
+  display: flex;
+  width: min(460px, 100%);
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid #e8def6;
+  color: #281342;
+  background: #fcfaff;
+  box-shadow: -20px 0 70px rgba(34, 12, 75, .2);
+  animation: hama-account-slide-in .24s cubic-bezier(.2, .75, .25, 1);
+}
+
+.hama-account-header {
+  display: flex;
+  min-height: 84px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 17px 23px;
+  border-bottom: 1px solid #eee8f6;
+  background: linear-gradient(110deg, #fff, #f8f2ff);
+}
+
+.hama-account-header h2 {
+  margin: 4px 0 0;
+  color: #301451;
+  font-size: 21px;
+  font-weight: 750;
+  letter-spacing: -.03em;
+}
+
+.hama-account-eyebrow {
+  color: #8b65b7;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .16em;
+}
+
+.hama-account-close,
+.hama-account-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  color: #6e5192;
+  background: transparent;
+  cursor: pointer;
+}
+
+.hama-account-close {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+}
+
+.hama-account-close:hover,
+.hama-account-back:hover {
+  color: #5b21b6;
+  background: #efe7fb;
+}
+
+.hama-account-content {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 21px;
+}
+
+.hama-account-hero {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  padding: 21px 16px 19px;
+  border: 1px solid #eee4fb;
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 50% 0, rgba(209, 181, 255, .38), transparent 56%),
+    linear-gradient(145deg, #fff, #f6f0ff);
+  text-align: center;
+}
+
+.hama-account-avatar-wrap {
+  position: relative;
+  margin-bottom: 12px;
+}
+
+.hama-account-avatar {
+  display: block;
+  width: 112px;
+  height: 112px;
+  padding: 4px;
+  overflow: hidden;
+  border: 1px solid #dbc8f5;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 9px 23px rgba(86, 40, 145, .16);
+  cursor: zoom-in;
+}
+
+.hama-account-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.hama-account-camera {
+  position: absolute;
+  right: -2px;
+  bottom: 1px;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(135deg, #7c3aed, #5b21b6);
+  box-shadow: 0 4px 12px rgba(70, 28, 132, .2);
+  cursor: pointer;
+}
+
+.hama-account-hero h3 {
+  max-width: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #301451;
+  font-size: 20px;
+  font-weight: 760;
+}
+
+.hama-account-handle {
+  margin: 4px 0 9px;
+  color: #806b98;
+  font-size: 12px;
+}
+
+.hama-account-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border: 1px solid #ece4f3;
+  border-radius: 999px;
+  color: #78688a;
+  background: #fff;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.hama-account-presence i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #a59aac;
+}
+
+.hama-account-presence.is-online i {
+  background: #27b278;
+  box-shadow: 0 0 0 3px rgba(39, 178, 120, .12);
+}
+
+.hama-account-photo-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px 13px;
+  border: 1px solid #e8dcf7;
+  border-radius: 14px;
+  color: #61457e;
+  background: #f7f1ff;
+  font-size: 11px;
+}
+
+.hama-account-photo-confirm div {
+  display: flex;
+  gap: 6px;
+}
+
+.hama-account-photo-confirm button {
+  min-height: 31px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  color: #684493;
+  background: #fff;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.hama-account-photo-confirm button:last-child {
+  color: #fff;
+  background: #6d28d9;
+}
+
+.hama-account-photo-confirm button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.hama-account-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+  margin: 14px 0 20px;
+}
+
+.hama-account-actions button,
+.hama-account-form-actions button,
+.hama-account-password-save {
+  display: inline-flex;
+  min-height: 43px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 720;
+  transition: transform .16s ease, box-shadow .16s ease, background .16s ease;
+}
+
+.hama-account-actions button:hover,
+.hama-account-form-actions button:hover,
+.hama-account-password-save:hover {
+  transform: translateY(-1px);
+}
+
+.hama-account-primary {
+  color: #fff;
+  background: linear-gradient(110deg, #7c3aed, #5b21b6);
+  box-shadow: 0 7px 17px rgba(91, 33, 182, .16);
+}
+
+.hama-account-primary:hover {
+  box-shadow: 0 10px 21px rgba(91, 33, 182, .22);
+}
+
+.hama-account-secondary {
+  border-color: #e7dcf3 !important;
+  color: #69478c;
+  background: #fff;
+}
+
+.hama-account-details {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hama-account-details > h3 {
+  margin: 0 0 8px;
+  color: #3a2055;
+  font-size: 13px;
+  font-weight: 760;
+}
+
+.hama-account-detail {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 10px;
+  border-bottom: 1px solid #f0ebf6;
+}
+
+.hama-account-detail-icon {
+  display: grid;
+  width: 33px;
+  height: 33px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 11px;
+  color: #7442ae;
+  background: #f1e9fc;
+}
+
+.hama-account-detail > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hama-account-detail > div span {
+  color: #9482a7;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.hama-account-detail strong {
+  overflow-wrap: anywhere;
+  color: #352149;
+  font-size: 12px;
+  font-weight: 620;
+  line-height: 1.45;
+}
+
+.hama-account-logout {
+  display: inline-flex;
+  min-height: 41px;
+  align-items: center;
+  gap: 9px;
+  margin-top: 17px;
+  padding: 0 12px;
+  border: 1px solid #f1dfe8;
+  border-radius: 12px;
+  color: #a64c72;
+  background: #fff8fb;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hama-account-logout:hover {
+  background: #fff0f5;
+}
+
+.hama-account-form-hint {
+  margin: 0 0 20px;
+  color: #806f91;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.hama-account-edit-form,
+.hama-account-security form {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.hama-account-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #59446f;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.hama-account-field > div {
+  display: flex;
+  min-height: 45px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border: 1px solid #e6dcf0;
+  border-radius: 12px;
+  color: #8e75a9;
+  background: #fff;
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+
+.hama-account-field > div:focus-within {
+  border-color: #a47ade;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, .11);
+}
+
+.hama-account-field input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  color: #332044;
+  background: transparent;
+  font-size: 12px;
+}
+
+.hama-account-field input::placeholder {
+  color: #b4a7c2;
+}
+
+.hama-account-field > div > button {
+  display: grid;
+  width: 28px;
+  height: 30px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  color: #917da6;
+  background: transparent;
+  cursor: pointer;
+}
+
+.hama-account-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  padding-top: 5px;
+}
+
+.hama-account-form-actions button {
+  min-width: 112px;
+  padding: 0 15px;
+}
+
+.hama-account-form-actions button:disabled,
+.hama-account-password-save:disabled {
+  opacity: .65;
+  cursor: wait;
+  transform: none;
+}
+
+.hama-account-back {
+  gap: 6px;
+  margin: 0 0 22px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.hama-account-security-intro {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-bottom: 20px;
+  padding: 15px;
+  border: 1px solid #eee4f8;
+  border-radius: 15px;
+  background: linear-gradient(120deg, #fff, #f7f1ff);
+}
+
+.hama-account-security-intro > span {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 13px;
+  color: #7136b5;
+  background: #eee4fb;
+}
+
+.hama-account-security-intro h3 {
+  margin: 0;
+  color: #38204f;
+  font-size: 14px;
+}
+
+.hama-account-security-intro p {
+  margin: 4px 0 0;
+  color: #8a789b;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.hama-account-password-save {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.hama-account-security-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 24px;
+  padding: 12px;
+  border: 1px solid #eee7f5;
+  border-radius: 12px;
+  color: #82718f;
+  background: #f8f5fb;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.hama-account-security-note svg {
+  flex: 0 0 auto;
+  color: #8762af;
+}
+
+.hama-account-preview {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30px;
+  background: rgba(20, 10, 34, .82);
+  backdrop-filter: blur(9px);
+  animation: hama-account-fade-in .18s ease-out;
+}
+
+.hama-account-preview img {
+  max-width: min(78vw, 620px);
+  max-height: 78vh;
+  border: 4px solid rgba(255, 255, 255, .84);
+  border-radius: 19px;
+  object-fit: contain;
+  box-shadow: 0 25px 80px rgba(0, 0, 0, .35);
+  animation: hama-account-image-zoom .24s cubic-bezier(.2, .75, .25, 1);
+}
+
+.hama-account-preview > button {
+  position: absolute;
+  top: max(20px, env(safe-area-inset-top));
+  right: max(20px, env(safe-area-inset-right));
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(255, 255, 255, .12);
+  cursor: pointer;
+}
+
+@keyframes hama-account-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes hama-account-slide-in {
+  from { transform: translateX(24px); opacity: .65; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes hama-account-image-zoom {
+  from { transform: scale(.88); opacity: .6; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+@media (max-width: 600px) {
+  .hama-account-drawer {
+    width: 100%;
+    border-left: 0;
+  }
+
+  .hama-account-header {
+    min-height: 72px;
+    padding: 13px 17px;
+  }
+
+  .hama-account-content {
+    padding: 16px;
+  }
+
+  .hama-account-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .hama-account-preview {
+    padding: 18px;
+  }
+
+  .hama-account-preview img {
+    max-width: 92vw;
+    max-height: 72vh;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hama-account-backdrop,
+  .hama-account-drawer,
+  .hama-account-preview,
+  .hama-account-preview img {
+    animation: none;
+  }
+}
+
+.hama-status-viewer-backdrop {
+  z-index: 130;
+  padding: 0;
+  overflow: hidden;
+  background: rgba(15, 8, 24, .86);
+  animation: hama-status-viewer-open .24s ease-out;
+  isolation: isolate;
+}
+
+.hama-status-viewer-backdrop.is-closing {
+  animation: hama-status-viewer-close .18s ease-in both;
+}
+
+.hama-status-viewer.is-closing {
+  animation: hama-status-panel-out .18s ease-in both;
+}
+
+.hama-status-backdrop-media {
+  position: absolute;
+  z-index: -2;
+  inset: -35px;
+  width: calc(100% + 70px);
+  height: calc(100% + 70px);
+  object-fit: cover;
+  opacity: .48;
+  filter: blur(28px) saturate(.9);
+}
+
+.hama-status-backdrop-scrim {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at center, rgba(42, 23, 57, .15), rgba(11, 6, 18, .8)),
+    linear-gradient(90deg, rgba(17, 7, 33, .55), transparent 20%, transparent 80%, rgba(17, 7, 33, .55));
+}
+
+.hama-status-viewer {
+  width: 100%;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: hama-status-panel-in .28s cubic-bezier(.2, .75, .25, 1);
+}
+
+.hama-status-progress {
+  top: 18px;
+  right: max(22px, calc((100vw - 1080px) / 2));
+  left: max(22px, calc((100vw - 1080px) / 2));
+  gap: 7px;
+}
+
+.hama-status-progress span {
+  height: 6px;
+  background: rgba(255, 255, 255, .54);
+}
+
+.hama-status-progress i {
+  border-radius: inherit;
+  background: linear-gradient(90deg, #a855f7, #7c3aed);
+  transition: width .1s linear;
+}
+
+.hama-status-viewer-header {
+  top: 37px;
+  right: max(14px, calc((100vw - 1080px) / 2));
+  left: max(14px, calc((100vw - 1080px) / 2));
+  min-height: 65px;
+  gap: 12px;
+  padding: 9px 5px;
+  background: linear-gradient(180deg, rgba(16, 8, 26, .48), transparent);
+}
+
+.hama-status-viewer-header > img {
+  width: 50px;
+  height: 50px;
+  border: 2px solid rgba(255, 255, 255, .88);
+  box-shadow: 0 0 0 2px rgba(139, 92, 246, .8);
+}
+
+.hama-status-viewer-header .hama-status-author {
+  flex: 1;
+  gap: 5px;
+}
+
+.hama-status-author > strong {
+  color: #fff;
+  font-size: 15px;
+  font-weight: 720;
+}
+
+.hama-status-author > span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.hama-status-viewer-header time {
+  color: rgba(255, 255, 255, .82);
+  font-size: 12px;
+}
+
+.hama-status-privacy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: rgba(255, 255, 255, .76);
+  font-size: 10px;
+}
+
+.hama-status-viewer-header > button,
+.hama-status-menu-wrap > button {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, .2);
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(36, 20, 52, .48);
+  cursor: pointer;
+  transition: background .16s ease, transform .16s ease;
+}
+
+.hama-status-viewer-header > button:hover,
+.hama-status-menu-wrap > button:hover {
+  background: rgba(124, 58, 237, .65);
+  transform: translateY(-1px);
+}
+
+.hama-status-menu-wrap {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.hama-status-menu {
+  position: absolute;
+  z-index: 8;
+  top: calc(100% + 9px);
+  right: 0;
+  display: flex;
+  width: 205px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px;
+  border: 1px solid rgba(255, 255, 255, .18);
+  border-radius: 14px;
+  color: #fff;
+  background: rgba(32, 18, 45, .94);
+  box-shadow: 0 12px 35px rgba(0, 0, 0, .35);
+  backdrop-filter: blur(14px);
+}
+
+.hama-status-menu > strong {
+  font-size: 12px;
+}
+
+.hama-status-menu > span {
+  color: rgba(255, 255, 255, .7);
+  font-size: 10px;
+}
+
+.hama-status-menu > button {
+  display: flex;
+  width: 100%;
+  min-height: 34px;
+  height: auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 3px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  color: #ffd3e0;
+  background: rgba(220, 38, 90, .15);
+  cursor: pointer;
+  font-size: 11px;
+  text-align: left;
+}
+
+.hama-status-menu > button:hover {
+  background: rgba(220, 38, 90, .3);
+}
+
+.hama-status-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 92px 108px 175px;
+}
+
+.hama-status-content {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex: 0 1 1120px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 18px;
+  background: transparent;
+  animation: hama-status-media-in .26s ease-out;
+}
+
+.hama-status-content > img,
+.hama-status-content > video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: transparent;
+}
+
+.hama-status-content > video {
+  outline: 0;
+}
+
+.hama-status-content > p:not(.hama-status-caption) {
+  max-width: min(840px, 86%);
+  font-size: clamp(29px, 5vw, 58px);
+  text-shadow: 0 4px 28px rgba(0, 0, 0, .22);
+}
+
+.hama-status-content > .hama-status-caption {
+  bottom: 0;
+  padding: 26px 28px 20px;
+  background: linear-gradient(transparent, rgba(13, 6, 22, .82));
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.hama-status-nav {
+  z-index: 4;
+  top: 50%;
+  width: 76px;
+  height: 76px;
+  border: 1px solid rgba(255, 255, 255, .33);
+  border-radius: 50%;
+  background: rgba(92, 38, 153, .52);
+  box-shadow: 0 8px 26px rgba(11, 4, 23, .23), inset 0 0 0 1px rgba(198, 155, 255, .16);
+  backdrop-filter: blur(10px);
+  transition: transform .18s ease, background .18s ease;
+}
+
+.hama-status-nav:hover {
+  background: rgba(111, 44, 197, .78);
+  transform: translateY(-50%) scale(1.05);
+}
+
+.hama-status-nav--previous { left: 28px; }
+.hama-status-nav--next { right: 28px; }
+
+.hama-status-viewer-footer {
+  right: max(22px, calc((100vw - 1080px) / 2));
+  bottom: 25px;
+  left: max(22px, calc((100vw - 1080px) / 2));
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 15px;
+}
+
+.hama-status-footer-top {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.hama-status-reactions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 9px;
+}
+
+.hama-status-reactions > button {
+  display: flex;
+  min-width: 56px;
+  height: 55px;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 10px;
+  border: 1px solid rgba(202, 165, 255, .38);
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(34, 20, 49, .62);
+  box-shadow: 0 5px 15px rgba(8, 3, 16, .22);
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition: transform .17s ease, border-color .17s ease, background .17s ease;
+}
+
+.hama-status-reactions > button:hover {
+  transform: translateY(-4px) scale(1.07);
+  background: rgba(95, 43, 150, .72);
+}
+
+.hama-status-reactions > button.is-selected {
+  border-color: #c084fc;
+  background: rgba(109, 40, 217, .83);
+  box-shadow: 0 0 0 3px rgba(168, 85, 247, .2);
+}
+
+.hama-status-reactions > button > span {
+  font-size: 25px;
+  line-height: 1;
+}
+
+.hama-status-reactions > button > small {
+  align-self: flex-end;
+  font-size: 9px;
+}
+
+.hama-status-footer-bottom {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 650px);
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+
+.hama-status-view-count {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid rgba(192, 132, 252, .75);
+  border-radius: 999px;
+  color: #fff;
+  background: rgba(39, 18, 62, .7);
+  box-shadow: 0 7px 20px rgba(8, 3, 16, .2);
+  backdrop-filter: blur(12px);
+  white-space: nowrap;
+}
+
+.hama-status-view-count > svg {
+  color: #f4eaff;
+}
+
+.hama-status-view-count > span {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.hama-status-view-count > button {
+  display: flex;
+  width: auto;
+  height: auto;
+  align-items: center;
+  justify-content: center;
+  margin-left: 3px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 999px;
+  color: #ead9ff;
+  background: rgba(255, 255, 255, .12);
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.hama-status-reply {
+  display: flex;
+  min-width: 0;
+  min-height: 62px;
+  align-items: center;
+  gap: 13px;
+  padding: 5px 6px 5px 17px;
+  border: 1px solid rgba(207, 177, 245, .7);
+  border-radius: 999px;
+  color: #e6d3ff;
+  background: rgba(29, 17, 42, .65);
+  box-shadow: 0 9px 28px rgba(6, 3, 14, .24);
+  backdrop-filter: blur(16px);
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+
+.hama-status-reply:focus-within {
+  border-color: #c084fc;
+  box-shadow: 0 0 0 3px rgba(168, 85, 247, .17), 0 9px 28px rgba(6, 3, 14, .24);
+}
+
+.hama-status-reply > svg {
+  flex: 0 0 auto;
+  color: #c7a6eb;
+}
+
+.hama-status-reply > input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  color: #fff;
+  background: transparent;
+  font-size: 14px;
+}
+
+.hama-status-reply > input::placeholder {
+  color: rgba(239, 225, 255, .74);
+}
+
+.hama-status-reply > button {
+  display: grid;
+  width: 51px;
+  height: 51px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(145deg, #a855f7, #6d28d9);
+  box-shadow: 0 6px 17px rgba(101, 33, 180, .4);
+  cursor: pointer;
+  transition: transform .16s ease, opacity .16s ease;
+}
+
+.hama-status-reply > button:not(:disabled):hover {
+  transform: scale(1.05);
+}
+
+.hama-status-reply > button:disabled {
+  opacity: .48;
+  cursor: not-allowed;
+}
+
+.hama-status-viewer-list {
+  bottom: 60px;
+  max-height: min(250px, 42dvh);
+  border-color: rgba(220, 198, 249, .3);
+  border-radius: 15px;
+  background: rgba(27, 15, 41, .96);
+  backdrop-filter: blur(15px);
+}
+
+.hama-status-viewer-list > span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.hama-status-viewer-list img {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.hama-status-viewer-list strong {
+  flex: 1;
+  font-size: 11px;
+}
+
+.hama-status-viewer-list time {
+  color: rgba(255, 255, 255, .64);
+  font-size: 9px;
+}
+
+@keyframes hama-status-viewer-open {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes hama-status-viewer-close {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes hama-status-panel-in {
+  from { transform: scale(.985); opacity: .6; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+@keyframes hama-status-panel-out {
+  from { transform: scale(1); opacity: 1; }
+  to { transform: scale(.99); opacity: 0; }
+}
+
+@keyframes hama-status-media-in {
+  from { transform: scale(.985); opacity: .55; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+@media (max-width: 760px) {
+  .hama-status-viewer-header {
+    top: 31px;
+    right: 13px;
+    left: 13px;
+    min-height: 56px;
+    gap: 8px;
+    padding: 6px 2px;
+  }
+
+  .hama-status-viewer-header > img {
+    width: 43px;
+    height: 43px;
+  }
+
+  .hama-status-author > strong {
+    font-size: 13px;
+  }
+
+  .hama-status-author > span {
+    gap: 7px;
+  }
+
+  .hama-status-privacy {
+    font-size: 9px;
+  }
+
+  .hama-status-viewer-header > button,
+  .hama-status-menu-wrap > button {
+    width: 37px;
+    height: 37px;
+  }
+
+  .hama-status-progress {
+    top: max(10px, env(safe-area-inset-top));
+    right: 13px;
+    left: 13px;
+    gap: 4px;
+  }
+
+  .hama-status-progress span {
+    height: 4px;
+  }
+
+  .hama-status-stage {
+    padding: 82px 6px 176px;
+  }
+
+  .hama-status-content {
+    border-radius: 0;
+  }
+
+  .hama-status-content > .hama-status-caption {
+    bottom: 0;
+    padding: 30px 18px 17px;
+    font-size: 13px;
+  }
+
+  .hama-status-nav {
+    width: 47px;
+    height: 47px;
+    border-radius: 50%;
+  }
+
+  .hama-status-nav--previous { left: 9px; }
+  .hama-status-nav--next { right: 9px; }
+
+  .hama-status-viewer-footer {
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: 12px;
+    gap: 11px;
+  }
+
+  .hama-status-reactions {
+    gap: 6px;
+  }
+
+  .hama-status-reactions > button {
+    min-width: 42px;
+    height: 42px;
+    padding: 0 7px;
+  }
+
+  .hama-status-reactions > button > span {
+    font-size: 21px;
+  }
+
+  .hama-status-footer-bottom {
+    grid-template-columns: 1fr;
+    gap: 9px;
+  }
+
+  .hama-status-view-count {
+    position: absolute;
+    top: -52px;
+    left: 0;
+    min-height: 36px;
+    gap: 6px;
+    padding: 0 10px;
+  }
+
+  .hama-status-view-count > span {
+    font-size: 10px;
+  }
+
+  .hama-status-view-count > button {
+    font-size: 9px;
+  }
+
+  .hama-status-reply {
+    min-height: 51px;
+    gap: 9px;
+    padding-left: 13px;
+  }
+
+  .hama-status-reply > input {
+    font-size: 12px;
+  }
+
+  .hama-status-reply > button {
+    width: 42px;
+    height: 42px;
+  }
+
+  .hama-status-viewer-list {
+    bottom: 59px;
+  }
+}
+
+@media (max-width: 400px) {
+  .hama-status-viewer-header {
+    gap: 5px;
+  }
+
+  .hama-status-viewer-header > button,
+  .hama-status-menu-wrap > button {
+    width: 33px;
+    height: 33px;
+  }
+
+  .hama-status-reactions {
+    gap: 4px;
+  }
+
+  .hama-status-reactions > button {
+    min-width: 38px;
+    height: 38px;
+    padding: 0 5px;
+  }
+
+  .hama-status-reactions > button > span {
+    font-size: 19px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hama-status-viewer-backdrop,
+  .hama-status-viewer,
+  .hama-status-content {
+    animation: none;
+  }
+
+  .hama-status-progress i {
+    transition: none;
+  }
+
+  .hama-status-nav,
+  .hama-status-reactions > button,
+  .hama-status-reply > button {
+    transition: none;
+  }
+}
+
+.hama-message-row {
+  position: relative;
+  align-items: flex-end;
+  gap: 5px;
+  scroll-margin: 80px;
+}
+
+.hama-message-bubble-wrap {
+  position: relative;
+  min-width: 0;
+  max-width: min(76%, 560px);
+}
+
+.hama-message-bubble-wrap .hama-bubble {
+  max-width: 100%;
+}
+
+.hama-message-more {
+  display: grid;
+  width: 31px;
+  height: 31px;
+  flex: 0 0 auto;
+  place-items: center;
+  margin-bottom: 4px;
+  border: 1px solid rgba(220, 207, 240, .9);
+  border-radius: 50%;
+  color: #7a5a9c;
+  background: rgba(255, 255, 255, .94);
+  box-shadow: 0 3px 10px rgba(62, 33, 99, .12);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .16s ease, transform .16s ease, background .16s ease;
+}
+
+.hama-message-row:hover .hama-message-more,
+.hama-message-more:focus-visible {
+  opacity: 1;
+}
+
+.hama-message-more:hover {
+  color: #fff;
+  background: #772bc2;
+  transform: translateY(-1px);
+}
+
+.hama-forwarded-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 5px;
+  color: #795b9f;
+  font-size: 10px;
+  font-style: italic;
+}
+
+.hama-bubble--sent .hama-forwarded-label {
+  color: #e8d1ff;
+}
+
+.hama-reply-quote {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 7px;
+  padding: 7px 9px;
+  border: 0;
+  border-left: 3px solid #9a5cdb;
+  border-radius: 5px 10px 10px 5px;
+  color: inherit;
+  background: rgba(124, 58, 237, .09);
+  cursor: pointer;
+  text-align: left;
+}
+
+.hama-reply-quote strong,
+.hama-reply-quote span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hama-reply-quote strong {
+  color: #6d2aad;
+  font-size: 10px;
+}
+
+.hama-reply-quote span {
+  color: #765d8d;
+  font-size: 10px;
+}
+
+.hama-bubble--sent .hama-reply-quote {
+  border-left-color: #e6c6ff;
+  background: rgba(32, 7, 62, .2);
+}
+
+.hama-bubble--sent .hama-reply-quote strong,
+.hama-bubble--sent .hama-reply-quote span {
+  color: #fff;
+}
+
+.hama-message-pin-indicator {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 3px;
+  color: #8751bd;
+}
+
+.hama-bubble--sent .hama-message-pin-indicator {
+  color: #f0d7ff;
+}
+
+.hama-message-highlight .hama-bubble {
+  animation: hama-message-flash 1.5s ease-out;
+}
+
+@keyframes hama-message-flash {
+  0%, 35% { box-shadow: 0 0 0 4px rgba(168, 85, 247, .5), 0 8px 26px rgba(76, 35, 122, .22); }
+  100% { box-shadow: 0 5px 16px rgba(76, 35, 122, .11); }
+}
+
+.hama-pinned-banner {
+  display: flex;
+  min-height: 58px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 17px;
+  border: 0;
+  border-bottom: 1px solid #e8ddf5;
+  color: #40225d;
+  background: linear-gradient(100deg, #f8f2ff, #fff 60%, #f5edff);
+  cursor: pointer;
+  text-align: left;
+}
+
+.hama-pinned-banner:hover {
+  background: linear-gradient(100deg, #f0e5ff, #fff 60%, #eee0ff);
+}
+
+.hama-pinned-banner-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 11px;
+  color: #fff;
+  background: linear-gradient(145deg, #9652dd, #6e2cb5);
+}
+
+.hama-pinned-banner-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hama-pinned-banner-copy strong {
+  color: #7434ad;
+  font-size: 11px;
+}
+
+.hama-pinned-banner-copy span {
+  overflow: hidden;
+  color: #655276;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hama-pinned-banner-arrow {
+  flex: 0 0 auto;
+  color: #8969a6;
+}
+
+.hama-message-action-menu {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  width: 210px;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px;
+  border: 1px solid rgba(223, 211, 240, .96);
+  border-radius: 15px;
+  color: #38234e;
+  background: rgba(255, 255, 255, .98);
+  box-shadow: 0 14px 40px rgba(42, 18, 68, .2);
+  animation: hama-action-menu-in .14s ease-out;
+  backdrop-filter: blur(14px);
+}
+
+.hama-message-action-menu button {
+  display: flex;
+  min-height: 39px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  text-align: left;
+}
+
+.hama-message-action-menu button:hover {
+  color: #6f26b4;
+  background: #f3eaff;
+}
+
+.hama-message-action-menu button.is-destructive {
+  color: #a34165;
+}
+
+.hama-message-action-menu button.is-destructive:hover {
+  background: #fff0f4;
+}
+
+@keyframes hama-action-menu-in {
+  from { transform: translateY(4px) scale(.98); opacity: 0; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.hama-reply-composer {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 9px;
+  border: 1px solid #e5d6f5;
+  border-radius: 13px;
+  background: linear-gradient(100deg, #faf6ff, #fff);
+}
+
+.hama-reply-composer-accent {
+  width: 3px;
+  align-self: stretch;
+  border-radius: 4px;
+  background: linear-gradient(#9c59db, #6525a5);
+}
+
+.hama-reply-composer-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hama-reply-composer-copy strong {
+  color: #753bb0;
+  font-size: 11px;
+}
+
+.hama-reply-composer-copy span {
+  overflow: hidden;
+  color: #70627e;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hama-reply-composer > button {
+  display: grid;
+  width: 31px;
+  height: 31px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  color: #826a98;
+  background: transparent;
+  cursor: pointer;
+}
+
+.hama-reply-composer > button:hover {
+  color: #6825a5;
+  background: #eee3fb;
+}
+
+.hama-forward-dialog {
+  display: flex;
+  width: min(440px, 100%);
+  max-height: min(680px, calc(100dvh - 32px));
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #e8dcf5;
+  border-radius: 21px;
+  color: #352046;
+  background: #fff;
+  box-shadow: 0 25px 80px rgba(39, 15, 66, .28);
+  animation: hama-action-menu-in .18s ease-out;
+}
+
+.hama-forward-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 21px 14px;
+}
+
+.hama-forward-dialog > header h3 {
+  margin: 0;
+  color: #45205f;
+  font-size: 17px;
+}
+
+.hama-forward-dialog > header p {
+  margin: 4px 0 0;
+  color: #8b7b98;
+  font-size: 11px;
+}
+
+.hama-forward-dialog > header button {
+  display: grid;
+  width: 35px;
+  height: 35px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  color: #745d87;
+  background: #f5effb;
+  cursor: pointer;
+}
+
+.hama-forward-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 19px 13px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  color: #6e38a2;
+  background: #f6f0fc;
+  font-size: 11px;
+}
+
+.hama-forward-preview span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hama-forward-search {
+  min-height: 42px;
+  margin: 0 19px 10px;
+  padding: 0 12px;
+  border: 1px solid #e7def0;
+  border-radius: 11px;
+  outline: 0;
+  color: #3c2b4d;
+  background: #fff;
+  font-size: 12px;
+}
+
+.hama-forward-search:focus {
+  border-color: #a47bd0;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, .1);
+}
+
+.hama-forward-contact-list {
+  min-height: 80px;
+  overflow-y: auto;
+  padding: 0 12px;
+}
+
+.hama-forward-contact {
+  display: flex;
+  width: 100%;
+  min-height: 60px;
+  align-items: center;
+  gap: 11px;
+  padding: 7px;
+  border: 0;
+  border-radius: 11px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.hama-forward-contact:hover,
+.hama-forward-contact.is-selected {
+  background: #f6f0fc;
+}
+
+.hama-forward-contact > img {
+  width: 41px;
+  height: 41px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #eee5f8;
+}
+
+.hama-forward-contact > span {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hama-forward-contact strong {
+  overflow: hidden;
+  color: #382249;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hama-forward-contact small {
+  color: #9a8aa8;
+  font-size: 10px;
+}
+
+.hama-forward-contact > i {
+  display: grid;
+  width: 21px;
+  height: 21px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #d6c6e7;
+  border-radius: 50%;
+  color: #fff;
+  background: #fff;
+  font-size: 12px;
+  font-style: normal;
+}
+
+.hama-forward-contact.is-selected > i {
+  border-color: #7b37bd;
+  background: #7b37bd;
+}
+
+.hama-forward-empty {
+  padding: 18px 8px;
+  color: #8d7c9b;
+  font-size: 12px;
+  text-align: center;
+}
+
+.hama-forward-dialog > footer {
+  display: flex;
+  min-height: 67px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 19px;
+  border-top: 1px solid #f0e9f6;
+  color: #82718f;
+  font-size: 11px;
+}
+
+.hama-forward-submit {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  color: #fff;
+  background: linear-gradient(135deg, #8b39ce, #6521aa);
+  box-shadow: 0 5px 14px rgba(99, 34, 157, .2);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hama-forward-submit:disabled {
+  opacity: .48;
+  cursor: not-allowed;
+}
+
+.hama-delete-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+.hama-delete-actions button {
+  min-height: 39px;
+  flex: 1 1 calc(50% - 8px);
+  padding: 0 10px;
+  border: 1px solid #e7dcf1;
+  border-radius: 10px;
+  color: #613389;
+  background: #f8f3fc;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.hama-delete-actions button:hover {
+  background: #eee4f8;
+}
+
+.hama-delete-actions button.is-destructive {
+  border-color: #f1d7e0;
+  color: #a63e62;
+  background: #fff4f7;
+}
+
+.hama-delete-actions button.is-destructive:hover {
+  background: #ffe8ef;
+}
+
+@media (max-width: 600px) {
+  .hama-message-more {
+    width: 29px;
+    height: 29px;
+    opacity: .75;
+  }
+
+  .hama-message-bubble-wrap {
+    max-width: min(82%, 560px);
+  }
+
+  .hama-pinned-banner {
+    min-height: 53px;
+    padding: 7px 11px;
+  }
+
+  .hama-message-action-menu {
+    width: min(220px, calc(100vw - 20px));
+  }
+
+  .hama-forward-dialog {
+    max-height: calc(100dvh - 24px);
+    border-radius: 18px;
+  }
+
+  .hama-forward-dialog > header {
+    padding: 17px 16px 13px;
+  }
+
+  .hama-forward-preview,
+  .hama-forward-search {
+    margin-right: 14px;
+    margin-left: 14px;
+  }
+
+  .hama-delete-actions {
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hama-message-action-menu,
+  .hama-forward-dialog,
+  .hama-message-highlight .hama-bubble {
+    animation: none;
+  }
+
+  .hama-message-more {
+    transition: none;
+  }
+}
+
+.hama-status-video-error {
+  position: absolute;
+  z-index: 2;
+  right: 16px;
+  bottom: 16px;
+  left: 16px;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  margin: 0 auto;
+  padding: 11px 16px;
+  border: 1px solid rgba(220, 198, 249, .35);
+  border-radius: 12px;
+  color: #fff;
+  background: rgba(31, 16, 45, .82);
+  font-size: 12px;
+  text-align: center;
+  backdrop-filter: blur(10px);
 }

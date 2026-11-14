@@ -13,6 +13,7 @@ const sendUnreadCount = async (userId, conversationId) => {
         Sender: conversationId,
         seen: false,
         isDeleted: { $ne: true },
+        deletedFor: { $ne: userId },
     });
 
     getReceiverSocketIds(userId).forEach((socketId) => {
@@ -29,7 +30,7 @@ export const getAllContact = async (req, res) => {
         const loggedUser = req.user._id;
 
         const FilterUser = await User.find({ _id: { $ne: loggedUser } })
-            .select("fullName profilepic bio profession createdAt");
+            .select("fullName username profilepic bio profession createdAt");
 
         res.status(200).json(FilterUser)
     } catch (error) {
@@ -50,8 +51,17 @@ export const getMessagesByUserId = async (req, res) => {
             $or: [
                 { Sender: myId, Reciever: usertochat },
                 { Sender: usertochat, Reciever: myId }
-            ]
-        }).sort({ createdAt: 1 })
+            ],
+            deletedFor: { $ne: myId },
+        })
+            .populate({
+                path: "replyTo",
+                match: { deletedFor: { $ne: myId } },
+                select: "Sender text image mediaUrl mediaType mediaName isDeleted",
+                populate: { path: "Sender", select: "fullName" },
+            })
+            .populate("forwardedFrom.senderId", "fullName")
+            .sort({ createdAt: 1 })
 
         res.status(200).json(allmessages)
     } catch (error) {
@@ -70,6 +80,7 @@ export const sendMessage = async (req, res) => {
             mediaName,
             mediaMimeType,
             mediaDuration,
+            replyTo,
         } = req.body;
         const { id: Reciever } = req.params;
         const Sender = req.user._id;
@@ -89,6 +100,25 @@ export const sendMessage = async (req, res) => {
         if (!receiver) return res.status(404).json({ message: "Recipient not found" });
         if (receiver?.blockedUsers?.some((blockedUserId) => String(blockedUserId) === String(Sender))) {
             return res.status(403).json({ message: "You cannot send message to this user" });
+        }
+
+        let replyTarget = null;
+        if (replyTo) {
+            if (!isValidObjectId(replyTo)) {
+                return res.status(400).json({ message: "Invalid replied-to message" });
+            }
+            replyTarget = await Message.findOne({
+                _id: replyTo,
+                isDeleted: { $ne: true },
+                deletedFor: { $ne: Sender },
+                $or: [
+                    { Sender, Reciever },
+                    { Sender: Reciever, Reciever: Sender },
+                ],
+            });
+            if (!replyTarget) {
+                return res.status(404).json({ message: "The message you replied to is unavailable" });
+            }
         }
 
         let imageUrl;
@@ -121,19 +151,27 @@ export const sendMessage = async (req, res) => {
             Reciever,
             text: typeof text === "string" ? text.trim() : undefined,
             image: imageUrl,
+            replyTo: replyTarget?._id || null,
             ...mediaFields,
         })
 
         await newMessage.save();
+        const populatedMessage = await Message.findById(newMessage._id)
+            .populate({
+                path: "replyTo",
+                select: "Sender text image mediaUrl mediaType mediaName isDeleted",
+                populate: { path: "Sender", select: "fullName" },
+            })
+            .lean();
         new Set([
             ...getReceiverSocketIds(Reciever),
             ...getReceiverSocketIds(Sender),
         ]).forEach((socketId) => {
-            io.to(socketId).emit("newMessage", newMessage);
+            io.to(socketId).emit("newMessage", populatedMessage);
         });
         await sendUnreadCount(Reciever, Sender);
 
-        res.status(201).json(newMessage)
+        res.status(201).json(populatedMessage)
     } catch (error) {
         console.error("Error in sendMessage", error);
         res.status(error.status || 500).json({
@@ -142,12 +180,191 @@ export const sendMessage = async (req, res) => {
     }
 }
 
+export const forwardMessage = async (req, res) => {
+    try {
+        const { messageId, recipientIds } = req.body;
+        const userId = req.user._id;
+        if (!isValidObjectId(messageId) || !Array.isArray(recipientIds) || !recipientIds.length || recipientIds.length > 20) {
+            return res.status(400).json({ message: "Choose one or more valid recipients" });
+        }
+        const uniqueRecipientIds = [...new Set(recipientIds.map(String))];
+        if (
+            uniqueRecipientIds.length !== recipientIds.length ||
+            uniqueRecipientIds.some((id) => !isValidObjectId(id) || id === String(userId))
+        ) {
+            return res.status(400).json({ message: "Invalid forward recipients" });
+        }
+
+        const originalMessage = await Message.findOne({
+            _id: messageId,
+            isDeleted: { $ne: true },
+            deletedFor: { $ne: userId },
+            $or: [
+                { Sender: userId },
+                { Reciever: userId },
+            ],
+        }).populate("Sender", "fullName");
+        if (!originalMessage) {
+            return res.status(404).json({ message: "Message is not available to forward" });
+        }
+
+        const recipients = await User.find({ _id: { $in: uniqueRecipientIds } })
+            .select("blockedUsers")
+            .lean();
+        if (recipients.length !== uniqueRecipientIds.length) {
+            return res.status(404).json({ message: "A selected recipient was not found" });
+        }
+        if (recipients.some((recipient) =>
+            (recipient.blockedUsers || []).some((id) => String(id) === String(userId)) ||
+            (req.user.blockedUsers || []).some((id) => String(id) === String(recipient._id))
+        )) {
+            return res.status(403).json({ message: "You cannot forward to a selected recipient" });
+        }
+
+        const forwardedFrom = {
+            messageId: originalMessage._id,
+            senderId: originalMessage.Sender._id,
+            senderName: originalMessage.Sender.fullName,
+        };
+        const forwardedMessages = await Message.insertMany(uniqueRecipientIds.map((recipientId) => ({
+            Sender: userId,
+            Reciever: recipientId,
+            text: originalMessage.text,
+            image: originalMessage.image,
+            mediaUrl: originalMessage.mediaUrl,
+            mediaPublicId: originalMessage.mediaPublicId,
+            mediaType: originalMessage.mediaType,
+            mediaName: originalMessage.mediaName,
+            mediaMimeType: originalMessage.mediaMimeType,
+            mediaSize: originalMessage.mediaSize,
+            mediaDuration: originalMessage.mediaDuration,
+            forwardedFrom,
+        })));
+
+        for (const message of forwardedMessages) {
+            const recipientId = String(message.Reciever);
+            new Set([
+                ...getReceiverSocketIds(userId),
+                ...getReceiverSocketIds(recipientId),
+            ]).forEach((socketId) => io.to(socketId).emit("newMessage", message));
+            await sendUnreadCount(recipientId, userId);
+        }
+
+        return res.status(201).json({ forwardedCount: forwardedMessages.length, messages: forwardedMessages });
+    } catch (error) {
+        console.error("Error in forwardMessage:", error);
+        return res.status(500).json({ message: "Could not forward message" });
+    }
+};
+
+export const deleteMessageForMe = async (req, res) => {
+    try {
+        const { id: messageId } = req.params;
+        const userId = req.user._id;
+        if (!isValidObjectId(messageId)) {
+            return res.status(400).json({ message: "Invalid message" });
+        }
+
+        const message = await Message.findById(messageId);
+        if (!message) return res.status(404).json({ message: "Message not found" });
+        if (![message.Sender, message.Reciever].some((id) => String(id) === String(userId))) {
+            return res.status(403).json({ message: "You are not a participant in this conversation" });
+        }
+
+        await Message.updateOne(
+            { _id: message._id },
+            { $addToSet: { deletedFor: userId } }
+        );
+        const payload = {
+            messageId: String(message._id),
+            userId: String(userId),
+        };
+        getReceiverSocketIds(userId).forEach((socketId) => {
+            io.to(socketId).emit("messageDeletedForMe", payload);
+        });
+
+        let unreadCount;
+        if (String(message.Reciever) === String(userId) && !message.seen && !message.isDeleted) {
+            unreadCount = await sendUnreadCount(userId, message.Sender);
+        }
+        return res.status(200).json({ deleted: true, unreadCount });
+    } catch (error) {
+        console.error("Error in deleteMessageForMe:", error);
+        return res.status(500).json({ message: "Could not delete message for you" });
+    }
+};
+
+export const pinMessage = async (req, res) => {
+    try {
+        const { id: messageId } = req.params;
+        const { pinned } = req.body;
+        const userId = req.user._id;
+        if (!isValidObjectId(messageId) || typeof pinned !== "boolean") {
+            return res.status(400).json({ message: "Invalid pin request" });
+        }
+
+        const message = await Message.findOne({
+            _id: messageId,
+            deletedFor: { $ne: userId },
+        });
+        if (!message) return res.status(404).json({ message: "Message not found" });
+        if (![message.Sender, message.Reciever].some((id) => String(id) === String(userId))) {
+            return res.status(403).json({ message: "You are not a participant in this conversation" });
+        }
+        if (message.isDeleted) {
+            return res.status(400).json({ message: "Deleted messages cannot be pinned" });
+        }
+
+        const conversationFilter = {
+            $or: [
+                { Sender: message.Sender, Reciever: message.Reciever },
+                { Sender: message.Reciever, Reciever: message.Sender },
+            ],
+        };
+        if (pinned) {
+            await Message.updateMany(
+                { ...conversationFilter, isPinned: true },
+                { $set: { isPinned: false, pinnedAt: null, pinnedBy: null } }
+            );
+        }
+
+        const updatedMessage = await Message.findOneAndUpdate(
+            { _id: messageId, isDeleted: { $ne: true } },
+            {
+                $set: {
+                    isPinned: pinned,
+                    pinnedAt: pinned ? new Date() : null,
+                    pinnedBy: pinned ? userId : null,
+                },
+            },
+            { new: true }
+        );
+        if (!updatedMessage) return res.status(404).json({ message: "Message is no longer available" });
+
+        const payload = {
+            conversationId: String(message.Sender) === String(userId)
+                ? String(message.Reciever)
+                : String(message.Sender),
+            message: updatedMessage,
+        };
+        new Set([
+            ...getReceiverSocketIds(message.Sender),
+            ...getReceiverSocketIds(message.Reciever),
+        ]).forEach((socketId) => io.to(socketId).emit("messagePinned", payload));
+        return res.status(200).json({ message: updatedMessage });
+    } catch (error) {
+        console.error("Error in pinMessage:", error);
+        return res.status(500).json({ message: "Could not update pinned message" });
+    }
+};
+
 export const getChatsPartners = async (req, res) => {
     try {
         const loggedUserId = req.user._id;
         const activity = await Message.aggregate([
             {
                 $match: {
+                    deletedFor: { $ne: loggedUserId },
                     $or: [{ Sender: loggedUserId }, { Reciever: loggedUserId }],
                 },
             },
@@ -170,6 +387,12 @@ export const getChatsPartners = async (req, res) => {
                                         { $eq: ["$Reciever", loggedUserId] },
                                         { $eq: ["$seen", false] },
                                         { $ne: ["$isDeleted", true] },
+                                        {
+                                            $eq: [
+                                                { $in: [loggedUserId, { $ifNull: ["$deletedFor", []] }] },
+                                                false,
+                                            ],
+                                        },
                                     ],
                                 },
                                 1,
@@ -183,7 +406,7 @@ export const getChatsPartners = async (req, res) => {
         ]);
         const chatPartnerIds = activity.map(({ _id }) => _id);
         const chatPartners = await User.find({ _id: { $in: chatPartnerIds } })
-            .select("fullName profilepic bio profession createdAt")
+            .select("fullName username profilepic bio profession createdAt")
             .lean();
         const activityById = new Map(activity.map((item) => [String(item._id), item]));
         const partnersById = new Map(chatPartners.map((user) => [String(user._id), user]));
@@ -204,6 +427,7 @@ export const getChatsPartners = async (req, res) => {
                             Sender: item.lastMessage.Sender,
                             createdAt: item.lastMessage.createdAt,
                             isDeleted: item.lastMessage.isDeleted,
+                            isPinned: item.lastMessage.isPinned,
                         },
                     }
                     : null;
@@ -220,7 +444,7 @@ export const getChatsPartners = async (req, res) => {
 export const getUserProfile = async (req, res) => {
     try {
         const user = await User.findById(req.params.id)
-            .select("fullName profilepic bio profession createdAt");
+            .select("fullName username profilepic bio profession createdAt");
         if (!user) return res.status(404).json({ message: "User not found" });
         res.status(200).json(user);
     } catch (error) {
@@ -246,6 +470,7 @@ export const getConversationMedia = async (req, res) => {
 
         const match = {
             isDeleted: { $ne: true },
+            deletedFor: { $ne: userId },
             $or: [{ Sender: userId }, { Reciever: userId }],
             $and: [
                 {
@@ -398,6 +623,7 @@ export const markMessagesAsSeen = async (req, res) => {
                 Reciever: myId,
                 seen: false,
                 isDeleted: { $ne: true },
+                deletedFor: { $ne: myId },
             },
             {
                 $set: {

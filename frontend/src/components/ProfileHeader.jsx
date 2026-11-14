@@ -4,9 +4,10 @@ import { useAuthStore } from '../store/useAuthStore'
 import StatusAvatar from './StatusAvatar'
 
 const ProfileHeader = ({ onOpenSettings, compact = false }) => {
-    const { authUser, updateProfilePicture } = useAuthStore()
+    const { authUser, onlineUsers, updateProfilePicture } = useAuthStore()
     const [selectedImg, setSelectedImg] = useState(null)
     const fileInputRef = useRef(null)
+    const isOnline = onlineUsers.some((id) => String(id) === String(authUser?._id))
 
     const handleImageUpload = (event) => {
         const file = event.target.files?.[0]
@@ -18,7 +19,9 @@ const ProfileHeader = ({ onOpenSettings, compact = false }) => {
             const base64Image = reader.result
             setSelectedImg(base64Image)
             await updateProfilePicture({ profilepic: base64Image })
+            setSelectedImg(null)
         }
+        reader.onerror = () => setSelectedImg(null)
     }
 
     return (
@@ -28,7 +31,8 @@ const ProfileHeader = ({ onOpenSettings, compact = false }) => {
                     user={authUser}
                     imageSrc={selectedImg || authUser?.profilepic || '/avatar.jpg'}
                     className="hama-profile-status-avatar"
-                    onNoStatusClick={() => fileInputRef.current?.click()}
+                    onAvatarClick={onOpenSettings}
+                    onNoStatusClick={onOpenSettings}
                 />
                 <button
                     type="button"
@@ -46,10 +50,10 @@ const ProfileHeader = ({ onOpenSettings, compact = false }) => {
                     className="hidden"
                 />
             </div>
-            <div className="hama-profile-copy">
+            <button type="button" className="hama-profile-copy" onClick={onOpenSettings} aria-label="Open your profile">
                 <strong title={authUser?.fullName}>{authUser?.fullName}</strong>
-                <span><i />Online</span>
-            </div>
+                <span><i />{isOnline ? 'Online' : 'Offline'}</span>
+            </button>
             <button
                 type="button"
                 className="hama-profile-settings"

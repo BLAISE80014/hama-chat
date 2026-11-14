@@ -174,6 +174,9 @@ export const useChatStore = create((set, get) => ({
 
         const receiverId = String(selectedUser._id);
         const tempId = `temp-${Date.now()}-${Math.random()}`;
+        const replyTarget = messageData.replyTo
+            ? get().messages.find((message) => String(message._id) === String(messageData.replyTo))
+            : null;
 
         const optimisticMessage = {
             _id: tempId,
@@ -187,6 +190,7 @@ export const useChatStore = create((set, get) => ({
             mediaMimeType: messageData.mediaMimeType,
             mediaSize: messageData.mediaSize,
             mediaDuration: messageData.mediaDuration,
+            replyTo: replyTarget || null,
             createdAt: new Date().toISOString(),
             isOptimistic: true,
         };
@@ -210,6 +214,20 @@ export const useChatStore = create((set, get) => ({
                 messages: state.messages.filter((m) => m._id !== tempId)
             }));
             toast.error(error.response?.data?.message || "Failed to send message");
+        }
+    },
+
+    sendMessageToUser: async (receiver, messageData) => {
+        const receiverId = String(receiver?._id || receiver || "");
+        const { authUser } = useAuthStore.getState();
+        if (!receiverId || !authUser?._id || receiverId === String(authUser._id)) return false;
+
+        try {
+            await axiosInstance.post(`/messages/send/${receiverId}`, messageData);
+            return true;
+        } catch (error) {
+            toast.error(error.response?.data?.message || "Failed to send message");
+            return false;
         }
     },
 
@@ -253,17 +271,96 @@ export const useChatStore = create((set, get) => ({
         });
     },
 
-    deleteMessage: (messageId, reason) => {
+    forwardMessage: async (messageId, recipientIds) => {
+        try {
+            const response = await axiosInstance.post("/messages/forward", { messageId, recipientIds });
+            const selectedUserId = String(get().selectedUser?._id);
+            const forwardedToSelectedUser = response.data.messages?.find(
+                (message) => String(message.Reciever) === selectedUserId
+            );
+            if (forwardedToSelectedUser) {
+                set((state) => ({
+                    messages: state.messages.some((message) => String(message._id) === String(forwardedToSelectedUser._id))
+                        ? state.messages
+                        : [...state.messages, forwardedToSelectedUser],
+                }));
+            }
+            void get().getMyChatPartners();
+            toast.success(`Forwarded to ${response.data.forwardedCount} ${response.data.forwardedCount === 1 ? "chat" : "chats"}`);
+            return true;
+        } catch (error) {
+            toast.error(error.response?.data?.message || "Could not forward message");
+            return false;
+        }
+    },
+
+    deleteMessage: async (messageId, mode = "everyone", reason) => {
+        if (mode === "me") {
+            const conversationId = String(get().selectedUser?._id);
+            try {
+                const response = await axiosInstance.delete(`/messages/delete-for-me/${messageId}`);
+                set((state) => {
+                    const unreadMessages = { ...state.unreadMessages };
+                    if (Number.isInteger(response.data.unreadCount)) {
+                        if (response.data.unreadCount > 0) unreadMessages[conversationId] = response.data.unreadCount;
+                        else delete unreadMessages[conversationId];
+                    }
+                    return {
+                        messages: state.messages.filter((message) => String(message._id) !== String(messageId)),
+                        unreadMessages,
+                    };
+                });
+                return true;
+            } catch (error) {
+                toast.error(error.response?.data?.message || "Could not delete message for you");
+                return false;
+            }
+        }
+
         const socket = useAuthStore.getState().socket;
         if (!socket?.connected) {
             toast.error("Connection lost. Please reconnect and try again.");
-            return;
+            return false;
         }
-        socket.emit("deleteMessage", { messageId, reason }, (response) => {
-            if (!response?.success) {
-                toast.error(response?.message || "Could not delete message");
-            }
+        return new Promise((resolve) => {
+            socket.emit("deleteMessage", { messageId, reason }, (response) => {
+                if (!response?.success) {
+                    toast.error(response?.message || "Could not unsend message");
+                    resolve(false);
+                    return;
+                }
+                resolve(true);
+            });
         });
+    },
+
+    pinMessage: async (messageId, pinned) => {
+        const conversationId = String(get().selectedUser?._id);
+        try {
+            const response = await axiosInstance.put(`/messages/pin/${messageId}`, { pinned });
+            const updatedMessage = response.data.message;
+            const { authUser } = useAuthStore.getState();
+            set((state) => ({
+                messages: state.messages.map((message) => {
+                    const belongsToConversation = [message.Sender, message.Reciever].some(
+                        (participantId) => String(participantId) === conversationId
+                    ) && [message.Sender, message.Reciever].some(
+                        (participantId) => String(participantId) === String(authUser?._id)
+                    );
+                    if (!belongsToConversation) return message;
+                    return {
+                        ...message,
+                        isPinned: String(message._id) === String(updatedMessage._id) && updatedMessage.isPinned,
+                        pinnedAt: String(message._id) === String(updatedMessage._id) ? updatedMessage.pinnedAt : null,
+                        pinnedBy: String(message._id) === String(updatedMessage._id) ? updatedMessage.pinnedBy : null,
+                    };
+                }),
+            }));
+            return true;
+        } catch (error) {
+            toast.error(error.response?.data?.message || "Could not update pinned message");
+            return false;
+        }
     },
 
     editMessage: (messageId, newText) => {
@@ -366,17 +463,97 @@ export const useChatStore = create((set, get) => ({
                             text: null,
                             image: null,
                             mediaUrl: null,
+                            mediaPublicId: null,
                             mediaType: null,
                             mediaName: null,
+                            mediaMimeType: null,
+                            mediaSize: null,
+                            mediaDuration: null,
+                            isPinned: false,
+                            pinnedAt: null,
+                            pinnedBy: null,
                             deleteReason: reason,
                         }
-                        : message
+                        : message.replyTo && String(message.replyTo._id) === String(messageId)
+                            ? {
+                                ...message,
+                                replyTo: {
+                                    ...message.replyTo,
+                                    isDeleted: true,
+                                    text: null,
+                                    image: null,
+                                    mediaUrl: null,
+                                    mediaType: null,
+                                },
+                            }
+                            : message
                 ),
                 chats: state.chats.map((chat) =>
                     String(chat.lastMessage?._id) === String(messageId)
-                        ? { ...chat, lastMessage: { ...chat.lastMessage, isDeleted: true, text: null, image: null, mediaType: null } }
+                        ? {
+                            ...chat,
+                            lastMessage: {
+                                ...chat.lastMessage,
+                                isDeleted: true,
+                                text: null,
+                                image: null,
+                                mediaUrl: null,
+                                mediaPublicId: null,
+                                mediaType: null,
+                                mediaName: null,
+                                mediaMimeType: null,
+                                mediaSize: null,
+                                mediaDuration: null,
+                                isPinned: false,
+                            },
+                        }
                         : chat
                 ),
+            }));
+        };
+
+        const handleMessageDeletedForMe = ({ messageId, userId } = {}) => {
+            const { authUser } = useAuthStore.getState();
+            if (!messageId || String(userId) !== String(authUser?._id)) return;
+            set((state) => {
+                const removedMessage = state.messages.find((message) => String(message._id) === String(messageId));
+                const messages = state.messages.filter((message) => String(message._id) !== String(messageId));
+                const peerId = [removedMessage?.Sender, removedMessage?.Reciever]
+                    .find((participantId) => String(participantId) !== String(authUser?._id));
+                const lastMessage = messages
+                    .filter((message) =>
+                        [message.Sender, message.Reciever].some((participantId) => String(participantId) === String(peerId))
+                    )
+                    .at(-1);
+                return {
+                    messages,
+                    chats: state.chats.map((chat) =>
+                        String(chat._id) === String(peerId) && String(chat.lastMessage?._id) === String(messageId)
+                            ? { ...chat, lastMessage: lastMessage || null }
+                            : chat
+                    ),
+                };
+            });
+        };
+
+        const handleMessagePinned = ({ conversationId, message } = {}) => {
+            if (!conversationId || !message || String(get().selectedUser?._id) !== String(conversationId)) return;
+            const { authUser } = useAuthStore.getState();
+            set((state) => ({
+                messages: state.messages.map((item) => {
+                    const belongsToConversation = [item.Sender, item.Reciever].some(
+                        (participantId) => String(participantId) === String(conversationId)
+                    ) && [item.Sender, item.Reciever].some(
+                        (participantId) => String(participantId) === String(authUser?._id)
+                    );
+                    if (!belongsToConversation) return item;
+                    return {
+                        ...item,
+                        isPinned: String(item._id) === String(message._id) && message.isPinned,
+                        pinnedAt: String(item._id) === String(message._id) ? message.pinnedAt : null,
+                        pinnedBy: String(item._id) === String(message._id) ? message.pinnedBy : null,
+                    };
+                }),
             }));
         };
 
@@ -420,6 +597,8 @@ export const useChatStore = create((set, get) => ({
             messagesSeen: handleMessagesSeen,
             messageEdited: handleMessageEdited,
             messageDeleted: handleMessageDeleted,
+            messageDeletedForMe: handleMessageDeletedForMe,
+            messagePinned: handleMessagePinned,
             blockedByUser: handleBlockedByUser,
             callEventUpdated: handleCallEventUpdated,
         };

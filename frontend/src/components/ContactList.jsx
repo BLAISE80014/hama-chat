@@ -11,7 +11,8 @@ const ContactList = ({ searchQuery = '' }) => {
   const onlineIds = new Set(onlineUsers.map(String))
   const query = searchQuery.trim().toLocaleLowerCase()
   const visibleContacts = allcontacts.filter((contact) =>
-    contact.fullName?.toLocaleLowerCase().includes(query)
+    contact.fullName?.toLocaleLowerCase().includes(query) ||
+    contact.username?.toLocaleLowerCase().includes(query)
   )
 
   useEffect(() => {

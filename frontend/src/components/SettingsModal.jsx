@@ -1,281 +1,389 @@
-import React, { useState, useRef } from 'react';
-import { X, Camera, User, Mail, Lock, Eye, EyeOff, Save, Loader2, LogOut, MessageSquare, Briefcase } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import {
+    AtSign,
+    Briefcase,
+    CalendarDays,
+    Camera,
+    Eye,
+    EyeOff,
+    KeyRound,
+    Lock,
+    LogOut,
+    Mail,
+    MessageSquare,
+    Phone,
+    Save,
+    ShieldCheck,
+    UserRound,
+    X,
+} from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import toast from 'react-hot-toast';
 
-const SettingsModal = ({ isOpen, onClose }) => {
-    const { authUser, updateProfilePicture, updateUserDetails, changePassword, isUpdatingProfile, logout } = useAuthStore();
+const initialDetails = (user) => ({
+    fullName: user?.fullName || '',
+    username: user?.username || '',
+    email: user?.email || '',
+    phoneNumber: user?.phoneNumber || '',
+    bio: user?.bio || '',
+    profession: user?.profession || '',
+});
 
-    // States for forms
-    const [userDetails, setUserDetails] = useState({
-        fullName: authUser?.fullName || "",
-        email: authUser?.email || "",
-        bio: authUser?.bio || "",
-        profession: authUser?.profession || ""
-    });
-    const [password, setpassword] = useState({ oldPassword: "", newPassword: "", confirmPassword: "" });
+const formatMemberSince = (createdAt) => {
+    if (!createdAt) return null;
+    const date = new Date(createdAt);
+    return Number.isNaN(date.getTime())
+        ? null
+        : date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+};
+
+const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
+    const {
+        authUser,
+        onlineUsers,
+        updateProfilePicture,
+        updateUserDetails,
+        changePassword,
+        isUpdatingProfile,
+        logout,
+    } = useAuthStore();
+    const [section, setSection] = useState(initialSection);
+    const [userDetails, setUserDetails] = useState(() => initialDetails(authUser));
+    const [password, setPassword] = useState({ oldPassword: '', newPassword: '', confirmPassword: '' });
     const [showPass, setShowPass] = useState({ old: false, new: false, confirm: false });
     const [selectedImg, setSelectedImg] = useState(null);
-
+    const [isPreviewOpen, setIsPreviewOpen] = useState(false);
     const fileInputRef = useRef(null);
+    const isOnline = onlineUsers.some((id) => String(id) === String(authUser?._id));
+    const memberSince = formatMemberSince(authUser?.createdAt);
 
     if (!isOpen) return null;
 
-    // 1. Profile Picture Logic [Source: ProfileHeader.jsx]
-    const handleImageUpload = (e) => {
-        const file = e.target.files[0]; // Use optional chaining
+    const beginEdit = () => {
+        setUserDetails(initialDetails(authUser));
+        setSection('edit');
+    };
 
-        if (!file) {
-            console.log("No file selected");
+    const handleImageUpload = (event) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
+        if (!file.type.startsWith('image/')) {
+            toast.error('Please select an image file');
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            toast.error('Image size must be less than 5MB');
             return;
         }
 
-        // Validation: Ensure it's an image
-        if (!file.type.startsWith("image/")) {
-            return toast.error("Please select an image file");
-        }
-
-        // Validation: Size check (Optional, e.g., 5MB limit)
-        if (file.size > 5 * 1024 * 1024) {
-            return toast.error("Image size must be less than 5MB");
-        }
-
         const reader = new FileReader();
-
-        reader.onloadstart = () => {
-            // You can set a small loading state here if you want
+        reader.onload = () => {
+            if (typeof reader.result === 'string') setSelectedImg(reader.result);
+            else toast.error('Could not read the selected image');
         };
-
-        reader.onloadend = () => {
-            const base64Image = reader.result;
-            setSelectedImg(base64Image); // This updates the preview in your UI
-        };
-
-        reader.onerror = () => {
-            toast.error("Failed to read file");
-        };
-
-        reader.readAsDataURL(file); // This is where the error was happening
+        reader.onerror = () => toast.error('Failed to read the selected image');
+        reader.readAsDataURL(file);
     };
 
-    const saveProfilePic = async () => {
-        if (!selectedImg) return toast.error("Please select an image first");
-        await updateProfilePicture({ profilepic: selectedImg });
-        setSelectedImg(null);
-        toast.success("Profile Pic Updated")
+    const saveProfilePicture = async () => {
+        if (!selectedImg) return;
+        const success = await updateProfilePicture({ profilepic: selectedImg });
+        if (success) setSelectedImg(null);
     };
 
-    // 2. User Details Logic
-    const handleUpdateDetails = async (e) => {
-        e.preventDefault();
-        await updateUserDetails(userDetails);
+    const handleUpdateDetails = async (event) => {
+        event.preventDefault();
+        const success = await updateUserDetails(userDetails);
+        if (success) setSection('profile');
     };
 
-    // 3. Password Change Logic [Source: auth.controller.js]
-    const handlePasswordChange = async (e) => {
-        e.preventDefault();
+    const handlePasswordChange = async (event) => {
+        event.preventDefault();
         if (password.newPassword !== password.confirmPassword) {
-            return toast.error("New password do not match");
+            toast.error('New passwords do not match');
+            return;
         }
         const success = await changePassword(password);
-        if (success) setpassword({ oldPassword: "", newPassword: "", confirmPassword: "" });
+        if (success) setPassword({ oldPassword: '', newPassword: '', confirmPassword: '' });
     };
 
+    const currentImage = selectedImg || authUser?.profilepic || '/avatar.jpg';
+
     return (
-        <div className="hama-settings-backdrop fixed inset-0 z-20 flex items-center justify-center p-4 backdrop-blur-md">
-            <div className="hama-settings-card w-full max-w-4xl rounded-[2.5rem] overflow-hidden flex flex-col md:flex-row h-[90vh] md:h-auto shadow-2xl">
-
-                {/* LEFT SECTION: Profile Pic (Based on UI Sample) */}
-                <div className="w-full md:w-[35%] p-8 border-b md:border-b-0 md:border-r border-white/5 flex flex-col items-center justify-center gap-6 bg-white/[0.02]">
-                    {/* Avatar Preview Section */}
-                    <div className="relative group">
-                        <div className="h-40 w-40 rounded-full border-2 border-blue-500/30 p-1 overflow-hidden">
-                            <img
-                                src={selectedImg || authUser?.profilepic || "/avatar.jpg"}
-                                className="h-full w-full rounded-full object-cover bg-gray-900"
-                                alt="Profile"
-                            />
-                        </div>
-
-                        {/* Hidden File Input */}
-                        <input
-                            type="file"
-                            ref={fileInputRef}
-                            className="hidden"
-                            accept="image/*"
-                            onChange={handleImageUpload} // The fixed function above
-                        />
-
-                        <button
-                            type="button"
-                            onClick={() => fileInputRef.current?.click()}
-                            className="absolute bottom-2 right-2 bg-blue-600 p-3 rounded-full hover:scale-110 transition-transform shadow-xl"
-                        >
-                            <Camera size={18} className="text-white" />
-                        </button>
+        <div
+            className="hama-account-backdrop"
+            onMouseDown={(event) => {
+                if (event.target === event.currentTarget) onClose();
+            }}
+        >
+            <section className="hama-account-drawer" role="dialog" aria-modal="true" aria-labelledby="account-title">
+                <header className="hama-account-header">
+                    <div>
+                        <span className="hama-account-eyebrow">VIBRA CHAT ACCOUNT</span>
+                        <h2 id="account-title">
+                            {section === 'profile' ? 'Your profile' : section === 'edit' ? 'Edit profile' : 'Account settings'}
+                        </h2>
                     </div>
+                    <button type="button" className="hama-account-close" onClick={onClose} aria-label="Close account panel">
+                        <X size={20} />
+                    </button>
+                </header>
 
-                    {/* Save Button (Only show if a new image is selected) */}
-                    {selectedImg && (
-                        <div className="flex flex-col gap-2 w-full px-4 mt-4">
-                            <button
-                                onClick={saveProfilePic}
-                                disabled={isUpdatingProfile}
-                                className="w-full py-2 bg-green-600 text-white rounded-lg text-[10px] font-bold flex items-center justify-center gap-2"
-                            >
-                                {isUpdatingProfile ? <Loader2 size={12} className="animate-spin" /> : "Confirm Upload"}
+                <div className="hama-account-content custom-scroll">
+                    {section === 'profile' && (
+                        <>
+                            <div className="hama-account-hero">
+                                <div className="hama-account-avatar-wrap">
+                                    <button
+                                        type="button"
+                                        className="hama-account-avatar"
+                                        onClick={() => setIsPreviewOpen(true)}
+                                        aria-label="Preview your profile picture"
+                                    >
+                                        <img src={currentImage} alt={`${authUser?.fullName || 'Your'} profile`} />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="hama-account-camera"
+                                        onClick={() => fileInputRef.current?.click()}
+                                        aria-label="Change profile picture"
+                                    >
+                                        <Camera size={16} />
+                                    </button>
+                                    <input
+                                        ref={fileInputRef}
+                                        type="file"
+                                        accept="image/*"
+                                        className="hidden"
+                                        onChange={handleImageUpload}
+                                    />
+                                </div>
+                                <h3>{authUser?.fullName || 'Your account'}</h3>
+                                <p className="hama-account-handle">
+                                    {authUser?.username ? `@${authUser.username}` : 'Username not set'}
+                                </p>
+                                <span className={`hama-account-presence ${isOnline ? 'is-online' : ''}`}>
+                                    <i />
+                                    {isOnline ? 'Online' : 'Offline'}
+                                </span>
+                            </div>
+
+                            {selectedImg && (
+                                <div className="hama-account-photo-confirm">
+                                    <span>New profile picture selected</span>
+                                    <div>
+                                        <button type="button" onClick={() => setSelectedImg(null)} disabled={isUpdatingProfile}>
+                                            Cancel
+                                        </button>
+                                        <button type="button" onClick={saveProfilePicture} disabled={isUpdatingProfile}>
+                                            {isUpdatingProfile ? 'Saving…' : 'Save photo'}
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="hama-account-actions">
+                                <button type="button" className="hama-account-primary" onClick={beginEdit}>
+                                    <UserRound size={17} />
+                                    Edit profile
+                                </button>
+                                <button type="button" className="hama-account-secondary" onClick={() => setSection('security')}>
+                                    <ShieldCheck size={17} />
+                                    Account &amp; security
+                                </button>
+                            </div>
+
+                            <div className="hama-account-details">
+                                <h3>Account information</h3>
+                                <AccountDetail icon={AtSign} label="Username" value={authUser?.username ? `@${authUser.username}` : 'Not set'} />
+                                <AccountDetail icon={Mail} label="Email address" value={authUser?.email || 'Not provided'} />
+                                <AccountDetail icon={Phone} label="Phone number" value={authUser?.phoneNumber || 'Not provided'} />
+                                <AccountDetail icon={MessageSquare} label="About" value={authUser?.bio || 'Not provided'} />
+                                <AccountDetail icon={Briefcase} label="Profession" value={authUser?.profession || 'Not provided'} />
+                                {memberSince && <AccountDetail icon={CalendarDays} label="Member since" value={memberSince} />}
+                            </div>
+
+                            <button type="button" className="hama-account-logout" onClick={logout}>
+                                <LogOut size={17} />
+                                Log out
                             </button>
-
-                            {/* ADD THIS CANCEL BUTTON */}
-                            <button
-                                onClick={() => setSelectedImg(null)}
-                                disabled={isUpdatingProfile}
-                                className="w-full py-2 bg-white/5 hover:bg-white/10 text-gray-400 rounded-lg text-[10px] font-bold transition-all"
-                            >
-                                Cancel
-                            </button>
-                        </div>
-
+                        </>
                     )}
-                    <div className="border-t border-white/5 flex flex-col gap-5 justify-between items-center">
-                        <div className="flex flex-col">
-                            <p className="text-[10px] text-gray-500 font-medium">Session Management</p>
-                            <p className="text-[9px] text-gray-600">Sign out of your account on this device</p>
-                        </div>
-                        <button
-                            onClick={logout}
-                            className="bg-red-500/10 hover:bg-red-600 text-red-500 hover:text-white px-6 py-2.5 rounded-xl text-[11px] font-bold transition-all flex items-center gap-2 border border-red-500/20"
-                        >
-                            <LogOut size={14} />
-                            Logout Account
-                        </button>
-                    </div>
-                </div>
 
-                {/* RIGHT SECTION: Details & Password */}
-                <div className="flex-1 px-8 py-3 overflow-y-auto space-y-4">
-                    <div className="flex justify-between items-start">
-                        <h2 className="text-2xl font-bold text-white tracking-tight">Account Settings</h2>
-                        <button onClick={onClose} className="p-2 hover:bg-white/5 rounded-full transition-colors text-gray-500 hover:text-white"><X size={20} /></button>
-                    </div>
+                    {section === 'edit' && (
+                        <form className="hama-account-edit-form" onSubmit={handleUpdateDetails}>
+                            <p className="hama-account-form-hint">Update the details shown on your Vibra Chat account.</p>
+                            <AccountField
+                                icon={UserRound}
+                                label="Full name"
+                                value={userDetails.fullName}
+                                onChange={(value) => setUserDetails({ ...userDetails, fullName: value })}
+                                maxLength={60}
+                                required
+                            />
+                            <AccountField
+                                icon={AtSign}
+                                label="Username"
+                                value={userDetails.username}
+                                onChange={(value) => setUserDetails({ ...userDetails, username: value })}
+                                placeholder="Choose a unique username"
+                                maxLength={24}
+                                pattern="[A-Za-z0-9][A-Za-z0-9._]{1,22}[A-Za-z0-9]"
+                                title="Use 3-24 letters, numbers, dots, or underscores."
+                            />
+                            <AccountField
+                                icon={Mail}
+                                label="Email address"
+                                type="email"
+                                value={userDetails.email}
+                                onChange={(value) => setUserDetails({ ...userDetails, email: value })}
+                                required
+                            />
+                            <AccountField
+                                icon={Phone}
+                                label="Phone number"
+                                type="tel"
+                                value={userDetails.phoneNumber}
+                                onChange={(value) => setUserDetails({ ...userDetails, phoneNumber: value })}
+                                placeholder="Add a phone number"
+                                maxLength={24}
+                                pattern="[+0-9() .-]{6,24}"
+                                title="Enter a valid phone number."
+                            />
+                            <AccountField
+                                icon={MessageSquare}
+                                label="About"
+                                value={userDetails.bio}
+                                onChange={(value) => setUserDetails({ ...userDetails, bio: value })}
+                                maxLength={160}
+                            />
+                            <AccountField
+                                icon={Briefcase}
+                                label="Profession"
+                                value={userDetails.profession}
+                                onChange={(value) => setUserDetails({ ...userDetails, profession: value })}
+                                maxLength={50}
+                            />
+                            <div className="hama-account-form-actions">
+                                <button type="button" className="hama-account-secondary" onClick={() => setSection('profile')}>
+                                    Cancel
+                                </button>
+                                <button type="submit" className="hama-account-primary" disabled={isUpdatingProfile}>
+                                    <Save size={16} />
+                                    {isUpdatingProfile ? 'Saving…' : 'Save changes'}
+                                </button>
+                            </div>
+                        </form>
+                    )}
 
-                    {/* Section 2: Change User Details */}
-                    <div className="space-y-4">
-                        <p className="text-[10px] font-bold text-blue-500 uppercase tracking-[0.2em]">Personal Information</p>
-                        <form onSubmit={handleUpdateDetails} className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div className="relative group">
-                                <User className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-blue-500 transition-colors" size={14} />
-                                <input
-                                    type="text"
-                                    value={userDetails.fullName}
-                                    onChange={(e) => setUserDetails({ ...userDetails, fullName: e.target.value })}
-                                    className="w-full bg-white/5 border border-white/10 rounded-xl py-3 pl-11 pr-4 text-xs text-white outline-none focus:border-blue-500/50"
-                                    placeholder="Username"
-                                />
-                            </div>
-                            <div className="relative group">
-                                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-blue-500 transition-colors" size={14} />
-                                <input
-                                    type="email"
-                                    value={userDetails.email}
-                                    onChange={(e) => setUserDetails({ ...userDetails, email: e.target.value })}
-                                    className="w-full bg-white/5 border border-white/10 rounded-xl py-3 pl-11 pr-4 text-xs text-white outline-none focus:border-blue-500/50"
-                                    placeholder="Email"
-                                />
-                            </div>
-                            {/* Bio */}
-                            <div className="relative group md:col-span-2">
-                                <MessageSquare className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-blue-500 transition-colors" size={14} />
-                                <input
-                                    type="text"
-                                    value={userDetails.bio}
-                                    onChange={(e) => setUserDetails({ ...userDetails, bio: e.target.value })}
-                                    className="w-full bg-white/5 border border-white/10 rounded-xl py-3 pl-11 pr-4 text-xs text-white outline-none focus:border-blue-500/50"
-                                    placeholder="About you..."
-                                    maxLength={100}
-                                />
-                            </div>
-
-                            {/* Profession */}
-                            <div className="relative group md:col-span-2">
-                                <Briefcase className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-blue-500 transition-colors" size={14} />
-                                <input
-                                    type="text"
-                                    value={userDetails.profession}
-                                    onChange={(e) => setUserDetails({ ...userDetails, profession: e.target.value })}
-                                    className="w-56 bg-white/5 border border-white/10 rounded-xl py-3 pl-11 pr-4 text-xs text-white outline-none focus:border-blue-500/50"
-                                    placeholder="Your profession (e.g. Software Engineer)"
-                                    maxLength={50}
-                                />
-                            </div>
-                            <button type="submit" className="md:col-span-2 w-max bg-white/10 hover:bg-blue-600 px-6 py-2.5 rounded-lg text-white text-[11px] font-bold transition-all self-end">
-                                Save Details
+                    {section === 'security' && (
+                        <div className="hama-account-security">
+                            <button type="button" className="hama-account-back" onClick={() => setSection('profile')}>
+                                <X size={15} />
+                                Back to profile
                             </button>
-                        </form>
-                    </div>
-
-                    <div className="h-[1px] bg-white/5" />
-
-                    {/* Section 3: Change Password */}
-                    <div className="space-y-4">
-                        <p className="text-[10px] font-bold text-blue-500 uppercase tracking-[0.2em]">Security & Password</p>
-                        <form onSubmit={handlePasswordChange} className="space-y-4">
-                            <div className="relative group">
-                                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-blue-500 transition-colors" size={14} />
-                                <input
-                                    type={showPass.old ? "text" : "password"}
+                            <div className="hama-account-security-intro">
+                                <span><KeyRound size={22} /></span>
+                                <div>
+                                    <h3>Security settings</h3>
+                                    <p>Update your password to keep your account secure.</p>
+                                </div>
+                            </div>
+                            <form onSubmit={handlePasswordChange}>
+                                <PasswordField
+                                    label="Current password"
                                     value={password.oldPassword}
-                                    onChange={(e) => setpassword({ ...password, oldPassword: e.target.value })}
-                                    className="w-full bg-white/5 border border-white/10 rounded-xl py-3 pl-11 pr-12 text-xs text-white outline-none focus:border-blue-500/50"
-                                    placeholder="Old Password"
+                                    visible={showPass.old}
+                                    onChange={(value) => setPassword({ ...password, oldPassword: value })}
+                                    onToggle={() => setShowPass({ ...showPass, old: !showPass.old })}
                                 />
-                                <button type="button" onClick={() => setShowPass({ ...showPass, old: !showPass.old })} className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-600 hover:text-white">
-                                    {showPass.old ? <EyeOff size={14} /> : <Eye size={14} />}
+                                <PasswordField
+                                    label="New password"
+                                    value={password.newPassword}
+                                    visible={showPass.new}
+                                    onChange={(value) => setPassword({ ...password, newPassword: value })}
+                                    onToggle={() => setShowPass({ ...showPass, new: !showPass.new })}
+                                    minLength={6}
+                                />
+                                <PasswordField
+                                    label="Confirm new password"
+                                    value={password.confirmPassword}
+                                    visible={showPass.confirm}
+                                    onChange={(value) => setPassword({ ...password, confirmPassword: value })}
+                                    onToggle={() => setShowPass({ ...showPass, confirm: !showPass.confirm })}
+                                    minLength={6}
+                                />
+                                <button type="submit" className="hama-account-primary hama-account-password-save" disabled={isUpdatingProfile}>
+                                    <Lock size={16} />
+                                    {isUpdatingProfile ? 'Updating…' : 'Update password'}
                                 </button>
+                            </form>
+                            <div className="hama-account-security-note">
+                                <ShieldCheck size={17} />
+                                <span>Privacy and notification controls are not currently provided by the account API.</span>
                             </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div className="relative group">
-                                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-blue-500 transition-colors" size={14} />
-                                    <input
-                                        type={showPass.new ? "text" : "password"}
-                                        value={password.newPassword}
-                                        onChange={(e) => setpassword({ ...password, newPassword: e.target.value })}
-                                        className="w-full bg-white/5 border border-white/10 rounded-xl py-3 pl-11 pr-12 text-xs text-white outline-none focus:border-blue-500/50"
-                                        placeholder="New Password"
-                                    />
-                                    <button type="button" onClick={() => setShowPass({ ...showPass, new: !showPass.new })} className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-600 hover:text-white">
-                                        {showPass.new ? <EyeOff size={14} /> : <Eye size={14} />}
-                                    </button>
-                                </div>
-                                <div className="relative group">
-                                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-blue-500 transition-colors" size={14} />
-                                    <input
-                                        type={showPass.confirm ? "text" : "password"}
-                                        value={password.confirmPassword}
-                                        onChange={(e) => setpassword({ ...password, confirmPassword: e.target.value })}
-                                        className="w-full bg-white/5 border border-white/10 rounded-xl py-3 pl-11 pr-12 text-xs text-white outline-none focus:border-blue-500/50"
-                                        placeholder="Confirm Password"
-                                    />
-                                    <button type="button" onClick={() => setShowPass({ ...showPass, confirm: !showPass.confirm })} className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-600 hover:text-white">
-                                        {showPass.confirm ? <EyeOff size={14} /> : <Eye size={14} />}
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div className="flex justify-end">
-                                <button type="submit" disabled={isUpdatingProfile} className="bg-blue-600 hover:bg-blue-500 px-8 py-3 rounded-xl text-white text-[11px] font-bold shadow-lg shadow-blue-600/10 transition-all flex items-center gap-2 disabled:opacity-50">
-                                    {isUpdatingProfile ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                                    {isUpdatingProfile ? "Updating..." : "Update Security"}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
+                        </div>
+                    )}
                 </div>
+            </section>
 
-            </div>
+            {isPreviewOpen && (
+                <div className="hama-account-preview" onClick={() => setIsPreviewOpen(false)}>
+                    <button type="button" onClick={() => setIsPreviewOpen(false)} aria-label="Close profile picture preview">
+                        <X size={21} />
+                    </button>
+                    <img src={currentImage} alt={`${authUser?.fullName || 'Your'} profile picture preview`} onClick={(event) => event.stopPropagation()} />
+                </div>
+            )}
         </div>
     );
 };
+
+const AccountDetail = ({ icon, label, value }) => (
+    <div className="hama-account-detail">
+        <span className="hama-account-detail-icon">{React.createElement(icon, { size: 17 })}</span>
+        <div>
+            <span>{label}</span>
+            <strong>{value}</strong>
+        </div>
+    </div>
+);
+
+const AccountField = ({ icon, label, value, onChange, ...inputProps }) => (
+    <label className="hama-account-field">
+        <span>{label}</span>
+        <div>
+            {React.createElement(icon, { size: 17, 'aria-hidden': true })}
+            <input
+                {...inputProps}
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+                aria-label={label}
+            />
+        </div>
+    </label>
+);
+
+const PasswordField = ({ label, value, visible, onChange, onToggle, minLength }) => (
+    <label className="hama-account-field">
+        <span>{label}</span>
+        <div>
+            <Lock size={17} aria-hidden="true" />
+            <input
+                type={visible ? 'text' : 'password'}
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+                minLength={minLength}
+                required
+                autoComplete="new-password"
+                aria-label={label}
+            />
+            <button type="button" onClick={onToggle} aria-label={visible ? 'Hide password' : 'Show password'}>
+                {visible ? <EyeOff size={17} /> : <Eye size={17} />}
+            </button>
+        </div>
+    </label>
+);
 
 export default SettingsModal;

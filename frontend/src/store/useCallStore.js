@@ -310,7 +310,7 @@ export const useCallStore = create((set, get) => ({
       return
     }
     if (!socket?.connected) {
-      toast.error('Connect to Hama Chat before starting a call')
+      toast.error('Connect to Vibra Chat before starting a call')
       return
     }
     if (!peer?._id || !['audio', 'video'].includes(callType)) {

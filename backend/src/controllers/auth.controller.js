@@ -44,6 +44,11 @@ export const signup = async (req, res) => {
             email: newUser.email,
             fullName: newUser.fullName,
             profilepic: newUser.profilepic,
+            username: newUser.username,
+            phoneNumber: newUser.phoneNumber,
+            bio: newUser.bio,
+            profession: newUser.profession,
+            createdAt: newUser.createdAt,
         });
 
     } catch (error) {
@@ -68,6 +73,11 @@ export const login = async (req, res) => {
             email: user.email,
             fullName: user.fullName,
             profilepic: user.profilepic,
+            username: user.username,
+            phoneNumber: user.phoneNumber,
+            bio: user.bio,
+            profession: user.profession,
+            createdAt: user.createdAt,
         })
 
     } catch (error) {
@@ -91,8 +101,8 @@ export const updateProfile = async (req, res, next) => {
         const updateUser = await User.findByIdAndUpdate(
             userId,
             { profilepic: uploadResponce.secure_url },
-            { new: true }
-        )
+            { new: true, runValidators: true }
+        ).select("-password -securityAnswerHash -securityQuestion")
 
         res.status(200).json({ updateUser })
     } catch (error) {
@@ -214,24 +224,79 @@ export const getSecurityQuestion = async (req, res) => {
 // ─── NEW: Update User Details (Name & Email) ──────────────────────────────────
 export const updateDetails = async (req, res) => {
     try {
-        const { fullName, email ,  bio, profession } = req.body;
+        const { fullName, email, bio, profession, username, phoneNumber } = req.body;
         const userId = req.user._id;
+        const normalizedName = typeof fullName === "string" ? fullName.trim() : "";
+        const normalizedEmail = typeof email === "string" ? email.trim() : "";
 
-        if (!fullName || !email) {
+        if (!normalizedName || !normalizedEmail) {
             return res.status(400).json({ message: "Full name and email are required" });
+        }
+        if (normalizedName.length > 60) {
+            return res.status(400).json({ message: "Full name must be 60 characters or fewer" });
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+            return res.status(400).json({ message: "Invalid email format" });
+        }
+        if (typeof bio === "string" && bio.length > 160) {
+            return res.status(400).json({ message: "About must be 160 characters or fewer" });
+        }
+        if (typeof profession === "string" && profession.length > 50) {
+            return res.status(400).json({ message: "Profession must be 50 characters or fewer" });
         }
 
         // Check if the new email is already taken by another user
-        const existingUser = await User.findOne({ email });
+        const existingUser = await User.findOne({ email: normalizedEmail });
         if (existingUser && existingUser._id.toString() !== userId.toString()) {
             return res.status(400).json({ message: "Email is already in use by another account" });
         }
 
+        const update = {
+            fullName: normalizedName,
+            email: normalizedEmail,
+        };
+        if (typeof bio === "string") update.bio = bio.trim();
+        if (typeof profession === "string") update.profession = profession.trim();
+
+        const unset = {};
+        if (typeof username === "string") {
+            const normalizedUsername = username.trim().toLowerCase();
+            if (normalizedUsername && !/^[a-z0-9](?:[a-z0-9._]{1,22}[a-z0-9])$/.test(normalizedUsername)) {
+                return res.status(400).json({
+                    message: "Username must be 3-24 characters and use letters, numbers, dots, or underscores",
+                });
+            }
+            if (normalizedUsername) {
+                const existingUsername = await User.findOne({
+                    username: normalizedUsername,
+                    _id: { $ne: userId },
+                });
+                if (existingUsername) {
+                    return res.status(409).json({ message: "Username is already in use" });
+                }
+                update.username = normalizedUsername;
+            } else {
+                unset.username = 1;
+            }
+        }
+
+        if (typeof phoneNumber === "string") {
+            const normalizedPhone = phoneNumber.trim();
+            if (normalizedPhone && !/^[+0-9()\s.-]{6,24}$/.test(normalizedPhone)) {
+                return res.status(400).json({ message: "Enter a valid phone number" });
+            }
+            if (normalizedPhone) update.phoneNumber = normalizedPhone;
+            else unset.phoneNumber = 1;
+        }
+
+        const updateOperation = { $set: update };
+        if (Object.keys(unset).length) updateOperation.$unset = unset;
+
         const updatedUser = await User.findByIdAndUpdate(
             userId,
-            { fullName, email, bio, profession },
-            { new: true } // Returns the updated document
-        ).select("-password -securityAnswerHash"); // Hide sensitive data
+            updateOperation,
+            { new: true, runValidators: true }
+        ).select("-password -securityAnswerHash -securityQuestion");
 
         res.status(200).json({ 
             message: "Profile updated successfully", 
@@ -239,6 +304,9 @@ export const updateDetails = async (req, res) => {
         });
 
     } catch (error) {
+        if (error.code === 11000 && error.keyPattern?.username) {
+            return res.status(409).json({ message: "Username is already in use" });
+        }
         console.error("Error in updateDetails controller:", error.message);
         res.status(500).json({ message: "Internal server error" });
     }

@@ -6,11 +6,23 @@ import { uploadStatusMedia } from "../lib/mediaUpload.js";
 import { canViewStatus, getStatusAudience, statusUserPayload } from "../lib/statusVisibility.js";
 
 const backgrounds = new Set(["violet", "plum", "rose", "indigo", "midnight"]);
+const reactionEmojis = ["❤️", "👍", "🔥", "😂", "😮", "👏"];
 const isValidObjectId = (id) => /^[a-f\d]{24}$/i.test(String(id || ""));
+
+const getReactionCounts = (reactions = []) => {
+    const counts = Object.fromEntries(reactionEmojis.map((emoji) => [emoji, 0]));
+    reactions.forEach(({ emoji }) => {
+        if (Object.hasOwn(counts, emoji)) counts[emoji] += 1;
+    });
+    return counts;
+};
 
 const serializeStatus = (status, viewerId) => {
     const owner = status.userId;
     const isOwner = String(owner?._id || owner) === String(viewerId);
+    const myReaction = (status.reactions || []).find(
+        (reaction) => String(reaction.userId?._id || reaction.userId) === String(viewerId)
+    )?.emoji || null;
     return {
         _id: status._id,
         userId: statusUserPayload(owner),
@@ -26,13 +38,20 @@ const serializeStatus = (status, viewerId) => {
         viewedByMe: !isOwner && status.viewers?.some(
             (viewer) => String(viewer.userId?._id || viewer.userId) === String(viewerId)
         ),
-        ...(isOwner ? { viewerCount: status.viewers?.length || 0 } : {}),
+        viewerCount: status.viewers?.length || 0,
+        reactionCounts: getReactionCounts(status.reactions),
+        myReaction,
+        ...(isOwner ? { visibility: status.visibility } : {}),
     };
 };
 
 const notifyAudience = async (status, eventName, payload) => {
     const recipients = await getStatusAudience(status);
-    const socketIds = new Set(recipients.flatMap(getReceiverSocketIds));
+    const ownerId = status.userId?._id || status.userId;
+    const socketIds = new Set([
+        ...getReceiverSocketIds(ownerId),
+        ...recipients.flatMap(getReceiverSocketIds),
+    ]);
     socketIds.forEach((socketId) => io.to(socketId).emit(eventName, payload));
 };
 
@@ -170,10 +189,73 @@ export const recordStatusView = async (req, res) => {
             });
         }
 
-        res.status(200).json({ viewed: Boolean(result.modifiedCount) });
+        res.status(200).json({
+            viewed: Boolean(result.modifiedCount),
+            viewerCount: status.viewers.length + Number(result.modifiedCount),
+        });
     } catch (error) {
         console.error("Error in recordStatusView:", error);
         res.status(500).json({ message: "Could not record status view" });
+    }
+};
+
+export const reactToStatus = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { emoji } = req.body;
+        if (!isValidObjectId(id)) return res.status(400).json({ message: "Invalid status" });
+        if (emoji !== null && !reactionEmojis.includes(emoji)) {
+            return res.status(400).json({ message: "Unsupported status reaction" });
+        }
+
+        const status = await Status.findOne({ _id: id, expiresAt: { $gt: new Date() } })
+            .populate("userId", "fullName profilepic blockedUsers");
+        if (!status || !canViewStatus(status, req.user)) {
+            return res.status(404).json({ message: "Status not found" });
+        }
+
+        const userId = req.user._id;
+        const existingReaction = status.reactions.find(
+            (reaction) => String(reaction.userId) === String(userId)
+        );
+        if (emoji === null) {
+            await Status.updateOne(
+                { _id: status._id },
+                { $pull: { reactions: { userId } } }
+            );
+        } else if (existingReaction) {
+            await Status.updateOne(
+                { _id: status._id, "reactions.userId": userId },
+                { $set: { "reactions.$.emoji": emoji, "reactions.$.reactedAt": new Date() } }
+            );
+        } else {
+            const result = await Status.updateOne(
+                { _id: status._id, "reactions.userId": { $ne: userId } },
+                { $push: { reactions: { userId, emoji, reactedAt: new Date() } } }
+            );
+            if (!result.modifiedCount) {
+                await Status.updateOne(
+                    { _id: status._id, "reactions.userId": userId },
+                    { $set: { "reactions.$.emoji": emoji, "reactions.$.reactedAt": new Date() } }
+                );
+            }
+        }
+
+        const updatedStatus = await Status.findById(status._id).select("reactions").lean();
+        if (!updatedStatus) return res.status(404).json({ message: "Status not found" });
+        const reactionCounts = getReactionCounts(updatedStatus?.reactions);
+        const myReaction = updatedStatus?.reactions?.find(
+            (reaction) => String(reaction.userId) === String(userId)
+        )?.emoji || null;
+        const payload = {
+            statusId: String(status._id),
+            reactionCounts,
+        };
+        await notifyAudience(status.toObject(), "statusReacted", payload);
+        res.status(200).json({ reactionCounts, myReaction });
+    } catch (error) {
+        console.error("Error in reactToStatus:", error);
+        res.status(500).json({ message: "Could not update status reaction" });
     }
 };
 

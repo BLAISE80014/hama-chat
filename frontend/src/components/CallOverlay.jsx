@@ -111,7 +111,7 @@ const CallOverlay = () => {
             <img src={call.peer?.profilepic || '/avatar.jpg'} alt="" />
           )}
           <div>
-            <h2>{call.peer?.fullName || 'Hama Chat contact'}</h2>
+            <h2>{call.peer?.fullName || 'Vibra Chat contact'}</h2>
             <p>{statusText}</p>
           </div>
         </div>

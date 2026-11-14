@@ -428,6 +428,7 @@ io.on("connection", (socket) => {
                     Reciever: receiverId,
                     seen: false,
                     isDeleted: { $ne: true },
+                    deletedFor: { $ne: receiverId },
                 },
                 {
                     $set: {
@@ -451,6 +452,7 @@ io.on("connection", (socket) => {
                 Reciever: receiverId,
                 seen: false,
                 isDeleted: { $ne: true },
+                deletedFor: { $ne: receiverId },
             });
             getReceiverSocketIds(receiverId).forEach((id) => {
                 io.to(id).emit("unreadCountUpdated", {
@@ -514,6 +516,9 @@ io.on("connection", (socket) => {
             message.mediaMimeType = null;
             message.mediaSize = null;
             message.mediaDuration = null;
+            message.isPinned = false;
+            message.pinnedAt = null;
+            message.pinnedBy = null;
 
             await message.save();
 
@@ -535,6 +540,7 @@ io.on("connection", (socket) => {
                     Reciever: message.Reciever,
                     seen: false,
                     isDeleted: { $ne: true },
+                    deletedFor: { $ne: message.Reciever },
                 });
                 getReceiverSocketIds(message.Reciever).forEach((id) => {
                     io.to(id).emit("unreadCountUpdated", {

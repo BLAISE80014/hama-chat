@@ -11,6 +11,28 @@ const MessageSchema = new mongoose.Schema({
         ref: "User",
         required: true,
     },
+    replyTo: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Message",
+        default: null,
+    },
+    forwardedFrom: {
+        messageId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Message",
+            default: null,
+        },
+        senderId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            default: null,
+        },
+        senderName: {
+            type: String,
+            maxlength: 60,
+            default: "",
+        },
+    },
     text: {
         type: String,
         trim: true,
@@ -66,6 +88,23 @@ const MessageSchema = new mongoose.Schema({
     isDeleted: {
         type: Boolean,
         default: false,
+    },
+    deletedFor: [{
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+    }],
+    isPinned: {
+        type: Boolean,
+        default: false,
+    },
+    pinnedAt: {
+        type: Date,
+        default: null,
+    },
+    pinnedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+        default: null,
     },
     deletedAt: {
         type: Date,

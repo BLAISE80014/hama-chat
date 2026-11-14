@@ -23,6 +23,7 @@ const Chatpage = () => {
   const { isMobile, isTablet } = useWindowSize()
   const [searchQuery, setSearchQuery] = useState('')
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  const [settingsInitialSection, setSettingsInitialSection] = useState('profile')
   const loadStatuses = useStatusStore((state) => state.loadStatuses)
   const subscribeToStatusEvents = useStatusStore((state) => state.subscribeToStatusEvents)
   const activeViewerUserId = useStatusStore((state) => state.activeViewerUserId)
@@ -33,6 +34,14 @@ const Chatpage = () => {
     !isFeaturePage &&
     !isTablet
   )
+  const openAccountProfile = () => {
+    setSettingsInitialSection('profile')
+    setIsSettingsOpen(true)
+  }
+  const openAccountSettings = () => {
+    setSettingsInitialSection('security')
+    setIsSettingsOpen(true)
+  }
 
   useEffect(() => {
     if (!socket) return undefined
@@ -80,7 +89,7 @@ const Chatpage = () => {
         <div className="hama-brand">
           <span className="hama-brand-mark"><MessageCircleMore size={25} /></span>
           <span className="hama-brand-copy">
-            <strong>Hama Chat</strong>
+            <strong>Vibra Chat</strong>
             <small>Chat · Connect · Share</small>
           </span>
         </div>
@@ -111,17 +120,17 @@ const Chatpage = () => {
       </div>
 
       <div className="hama-left-footer">
-        <div className="hama-premium-banner" aria-label="Hama Chat Premium">
+        <div className="hama-premium-banner" aria-label="Vibra Chat Premium">
           <span className="hama-premium-crown"><Crown size={24} fill="currentColor" /></span>
           <span>
-            <strong>Hama Chat Premium</strong>
+            <strong>Vibra Chat Premium</strong>
             <small>Chat better, together!</small>
           </span>
           <ChevronRight size={20} aria-hidden="true" />
         </div>
 
         <div className="hama-left-account-actions">
-          <ProfileHeader onOpenSettings={() => setIsSettingsOpen(true)} />
+          <ProfileHeader onOpenSettings={openAccountProfile} />
           <button type="button" onClick={logout} aria-label="Log out" title="Log out">
             <LogOut size={18} />
           </button>
@@ -132,7 +141,7 @@ const Chatpage = () => {
           <button
             type="button"
             className="hama-bottom-nav-settings"
-            onClick={() => setIsSettingsOpen(true)}
+            onClick={openAccountSettings}
             aria-label="Settings"
             title="Settings"
           >
@@ -158,12 +167,12 @@ const Chatpage = () => {
               <div className="hama-brand">
                 <span className="hama-brand-mark"><MessageCircleMore size={23} /></span>
                 <span className="hama-brand-copy">
-                  <strong>Hama Chat</strong>
+                  <strong>Vibra Chat</strong>
                   <small>Connect · Chat · Share</small>
                 </span>
               </div>
               <div className="hama-mobile-account-actions">
-                <button type="button" onClick={() => setIsSettingsOpen(true)} aria-label="Settings">
+                <button type="button" onClick={openAccountSettings} aria-label="Settings">
                   <Settings size={19} />
                 </button>
                 <button type="button" onClick={logout} aria-label="Log out">
@@ -171,7 +180,7 @@ const Chatpage = () => {
                 </button>
               </div>
             </header>
-            <ProfileHeader onOpenSettings={() => setIsSettingsOpen(true)} />
+            <ProfileHeader onOpenSettings={openAccountProfile} />
             <ActiveTabSwitch />
             {isFeaturePage
               ? <div className="hama-mobile-feature">{featurePage}</div>
@@ -180,7 +189,13 @@ const Chatpage = () => {
         )}
         <CallOverlay />
         <StatusViewer key={activeViewerUserId || 'closed'} />
-        <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+        {isSettingsOpen && (
+          <SettingsModal
+            isOpen
+            initialSection={settingsInitialSection}
+            onClose={() => setIsSettingsOpen(false)}
+          />
+        )}
       </div>
     )
   }
@@ -203,7 +218,13 @@ const Chatpage = () => {
       {isTablet && <ReceiverProfileDrawer />}
       <CallOverlay />
       <StatusViewer key={activeViewerUserId || 'closed'} />
-      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+      {isSettingsOpen && (
+        <SettingsModal
+          isOpen
+          initialSection={settingsInitialSection}
+          onClose={() => setIsSettingsOpen(false)}
+        />
+      )}
     </div>
   )
 }

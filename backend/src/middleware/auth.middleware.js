@@ -11,7 +11,7 @@ export const protectRoute = async (req, res, next) => {
         const decoded = jwt.verify(token, ENV.JWT_SECRET)
         if (!decoded) return res.status(401).json({ message: "Unuthorize _ Invalid Token" })
 
-        const user = await User.findById(decoded.userId).select("-password")
+        const user = await User.findById(decoded.userId).select("-password -securityAnswerHash -securityQuestion")
         if (!user) return res.status(401).json({ message: "User Not Found" })
 
         req.user = user;

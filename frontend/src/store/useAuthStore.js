@@ -83,11 +83,14 @@ export const useAuthStore = create((set, get) => ({
     updateProfilePicture: async (data) => {
         try {
             const res = await axiosInstance.put('/auth/update-profile', data);
-            set({ authUser: res.data });
+            const updatedUser = res.data.updateUser || res.data.user || res.data;
+            set({ authUser: updatedUser });
             toast.success("Profile Picture Updated Successfully");
+            return true;
         } catch (error) {
             toast.error(error.response?.data?.message || "Something went wrong");
             console.error("Error updating profile picture:", error);
+            return false;
         }
     },
 

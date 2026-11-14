@@ -45,6 +45,7 @@ export const useStatusStore = create((set, get) => ({
     statusGroups: [],
     isLoadingStatuses: false,
     activeViewerUserId: null,
+    activeViewerStatusIndex: 0,
 
     loadStatuses: async () => {
         set({ isLoadingStatuses: true });
@@ -96,7 +97,11 @@ export const useStatusStore = create((set, get) => ({
                     ...group,
                     statuses: group.statuses.map((status) =>
                         String(status._id) === String(statusId)
-                            ? { ...status, viewedByMe: true }
+                            ? {
+                                ...status,
+                                viewedByMe: true,
+                                viewerCount: response.data.viewerCount ?? status.viewerCount,
+                            }
                             : status
                     ),
                 })),
@@ -106,6 +111,30 @@ export const useStatusStore = create((set, get) => ({
             if (error.response?.status !== 404) {
                 toast.error(error.response?.data?.message || "Could not record status view");
             }
+            return false;
+        }
+    },
+
+    reactToStatus: async (statusId, emoji) => {
+        try {
+            const response = await axiosInstance.post(`/statuses/${statusId}/reaction`, { emoji });
+            set((state) => ({
+                statusGroups: state.statusGroups.map((group) => ({
+                    ...group,
+                    statuses: group.statuses.map((status) =>
+                        String(status._id) === String(statusId)
+                            ? {
+                                ...status,
+                                reactionCounts: response.data.reactionCounts,
+                                myReaction: response.data.myReaction,
+                            }
+                            : status
+                    ),
+                })),
+            }));
+            return true;
+        } catch (error) {
+            toast.error(error.response?.data?.message || "Could not update status reaction");
             return false;
         }
     },
@@ -120,8 +149,12 @@ export const useStatusStore = create((set, get) => ({
         }
     },
 
-    openViewer: (userId) => set({ activeViewerUserId: String(userId) }),
-    closeViewer: () => set({ activeViewerUserId: null }),
+    openViewer: (userId, statusIndex = 0) => set({
+        activeViewerUserId: String(userId),
+        activeViewerStatusIndex: statusIndex,
+    }),
+    setActiveViewerStatusIndex: (statusIndex) => set({ activeViewerStatusIndex: statusIndex }),
+    closeViewer: () => set({ activeViewerUserId: null, activeViewerStatusIndex: 0 }),
 
     subscribeToStatusEvents: () => {
         const socket = useAuthStore.getState().socket;
@@ -154,12 +187,16 @@ export const useStatusStore = create((set, get) => ({
                 })),
             }));
         };
+        const handleReacted = () => {
+            void get().loadStatuses();
+        };
 
         statusHandlers = {
             statusCreated: handleCreated,
             statusDeleted: handleRemoved,
             statusExpired: handleRemoved,
             statusViewed: handleViewed,
+            statusReacted: handleReacted,
         };
         statusSocket = socket;
         Object.entries(statusHandlers).forEach(([eventName, handler]) => {

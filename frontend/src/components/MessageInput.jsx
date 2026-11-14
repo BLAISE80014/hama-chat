@@ -50,10 +50,10 @@ const readBlobAsDataUrl = (blob) => new Promise((resolve, reject) => {
     reader.readAsDataURL(blob)
 })
 
-const MessageInput = () => {
+const MessageInput = ({ replyTo, onCancelReply }) => {
 
     const { sendMessage } = useChatStore();
-    const { blockedUsers, socket } = useAuthStore();
+    const { authUser, blockedUsers, socket } = useAuthStore();
     const { selectedUser } = useChatStore();
     const isBlocked = blockedUsers.includes(selectedUser?._id);
     const { isMobile } = useWindowSize();
@@ -161,6 +161,10 @@ useEffect(() => {
         document.removeEventListener('keydown', handleEscape);
     };
 }, [showEmojiPicker]);
+
+useEffect(() => {
+    if (replyTo) inputRef.current?.focus();
+}, [replyTo]);
 
 useEffect(() => {
     return () => {
@@ -318,7 +322,9 @@ const handleSendVoiceMessage = async () => {
             mediaMimeType: voicePreview.mimeType.split(';')[0],
             mediaSize: voicePreview.blob.size,
             mediaDuration: voicePreview.duration,
+            replyTo: replyTo?._id,
         });
+        onCancelReply?.();
         setVoicePreview(null);
         setRecordingDuration(0);
         setRecordingState('idle');
@@ -338,7 +344,7 @@ const handleSendMessage = (e) => {
 
     stopTyping();
 
-    const message = { text: text.trim() };
+    const message = { text: text.trim(), replyTo: replyTo?._id };
     if (attachment?.type === 'image') {
         message.image = attachment.data;
         message.mediaName = attachment.name;
@@ -351,6 +357,7 @@ const handleSendMessage = (e) => {
         message.mediaSize = attachment.size;
     }
     sendMessage(message);
+    onCancelReply?.();
 
     setText("");
     setAttachment(null);
@@ -425,6 +432,32 @@ const handleSendMessage = (e) => {
     
     return (
         <div className={`hama-composer w-full flex flex-col gap-2 ${isMobile ? 'p-2' : 'p-4'}`}>
+
+            {replyTo && (
+                <div className="hama-reply-composer">
+                    <span className="hama-reply-composer-accent" />
+                    <div className="hama-reply-composer-copy">
+                        <strong>
+                            {String(replyTo.Sender?._id || replyTo.Sender) === String(authUser?._id)
+                                ? 'You'
+                                : replyTo.Sender?.fullName || selectedUser?.fullName || 'Contact'}
+                        </strong>
+                        <span>
+                            {replyTo.isDeleted
+                                ? 'This message was deleted'
+                                : replyTo.text ||
+                                    (replyTo.mediaType === 'voice' ? 'Voice message' :
+                                        replyTo.mediaType === 'video' ? 'Video' :
+                                            replyTo.mediaType === 'image' || replyTo.image ? 'Photo' :
+                                                replyTo.mediaType === 'audio' ? 'Audio' :
+                                                    replyTo.mediaType ? 'Attachment' : 'Message')}
+                        </span>
+                    </div>
+                    <button type="button" onClick={onCancelReply} aria-label="Cancel reply">
+                        <XIcon size={17} />
+                    </button>
+                </div>
+            )}
 
             {attachment && (
                 <div className="hama-attachment-preview">

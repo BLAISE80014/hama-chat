@@ -71,6 +71,23 @@ const StatusSchema = new mongoose.Schema({
             required: true,
         },
     }],
+    reactions: [{
+        _id: false,
+        userId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            required: true,
+        },
+        emoji: {
+            type: String,
+            enum: ["❤️", "👍", "🔥", "😂", "😮", "👏"],
+            required: true,
+        },
+        reactedAt: {
+            type: Date,
+            required: true,
+        },
+    }],
     expiresAt: {
         type: Date,
         required: true,

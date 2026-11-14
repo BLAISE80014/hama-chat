@@ -9,6 +9,9 @@ import {
     markMessagesAsSeen,
     editMessage,
     getConversationMedia,
+    forwardMessage,
+    deleteMessageForMe,
+    pinMessage,
 } from '../controllers/message.controller.js'
 import { getConversationCallEvents } from "../controllers/callEvent.controller.js";
 
@@ -16,6 +19,9 @@ const router = express.Router();
 
 router.put("/seen/:id", protectRoute, markMessagesAsSeen);
 router.put("/edit/:id", protectRoute, editMessage);
+router.put("/pin/:id", protectRoute, pinMessage);
+router.delete("/delete-for-me/:id", protectRoute, deleteMessageForMe);
+router.post("/forward", protectRoute, forwardMessage);
 router.get("/media", protectRoute, getConversationMedia);
 router.get("/call-events/:id", protectRoute, getConversationCallEvents);
 
