@@ -15,7 +15,11 @@ import {
   registerVoiceAudioPlayback,
   releaseVoiceAudioPlayback,
 } from "../lib/voicePlayback";
-import { isMessageOwnedBy } from "../lib/messageOwnership";
+import {
+  canUnsendMessage,
+  isMessageOwnedBy,
+  MESSAGE_UNSEND_WINDOW_MS,
+} from "../lib/messageOwnership";
 import {
   CheckCheck,
   Check,
@@ -215,6 +219,9 @@ const ChatContainer = () => {
   const [isForwarding, setIsForwarding] = useState(false);
   const [highlightedMessageId, setHighlightedMessageId] = useState(null);
   const highlightTimerRef = useRef(null);
+  const touchHoldTimerRef = useRef(null);
+  const touchStartPointRef = useRef(null);
+  const ignoreTouchClickRef = useRef(false);
 
   const typingTimeoutRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -397,7 +404,7 @@ const ChatContainer = () => {
       toast.error("You can only delete your own messages");
       return;
     }
-    const mode = requestedMode === "unsend" ? "everyone" : requestedMode;
+    const mode = requestedMode === "unsend" ? "unsend" : "me";
     const success = await deleteMessage(deletingMessage._id, mode, selectedReason);
     if (!success) return;
     setShowDeleteModal(false);
@@ -422,15 +429,46 @@ const ChatContainer = () => {
 
   const openMessageMenu = (message, x, y) => {
     const menuWidth = 210;
-    const menuHeight = 310;
+    const menuHeight = isMessageOwnedBy(message, authUser?._id) ? 270 : 100;
+    const anchorX = Number.isFinite(x) ? x : 8;
+    const anchorY = Number.isFinite(y) ? y : 8;
     setActiveMessageMenu({
       message,
-      x: Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8)),
-      y: Math.max(8, Math.min(y, window.innerHeight - menuHeight - 8)),
+      x: Math.max(8, Math.min(anchorX, window.innerWidth - menuWidth - 8)),
+      y: Math.max(8, Math.min(anchorY, window.innerHeight - menuHeight - 8)),
     });
   };
 
   const closeMessageMenu = () => setActiveMessageMenu(null);
+  const clearTouchHold = () => {
+    if (touchHoldTimerRef.current) {
+      clearTimeout(touchHoldTimerRef.current);
+      touchHoldTimerRef.current = null;
+    }
+    touchStartPointRef.current = null;
+  };
+
+  const startMessageLongPress = (event, message) => {
+    if (message.isDeleted || message.isOptimistic || event.target.closest("button, a, input, audio, video")) return;
+    clearTouchHold();
+    const touch = event.touches?.[0];
+    if (!touch) return;
+    const { clientX, clientY } = touch;
+    touchStartPointRef.current = { x: clientX, y: clientY };
+    touchHoldTimerRef.current = setTimeout(() => {
+      touchHoldTimerRef.current = null;
+      ignoreTouchClickRef.current = true;
+      openMessageMenu(message, clientX, clientY);
+      setTimeout(() => { ignoreTouchClickRef.current = false; }, 800);
+    }, 500);
+  };
+
+  const moveMessageLongPress = (event) => {
+    const touch = event.touches?.[0];
+    const start = touchStartPointRef.current;
+    if (!touch || !start) return;
+    if (Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 12) clearTouchHold();
+  };
 
   const startReply = (message) => {
     setReplyTarget(message);
@@ -439,6 +477,11 @@ const ChatContainer = () => {
   };
 
   const startForward = (message) => {
+    if (!isMessageOwnedBy(message, authUser?._id)) {
+      toast.error("You can only forward your own messages");
+      closeMessageMenu();
+      return;
+    }
     setForwardingMessage(message);
     setForwardRecipients([]);
     setForwardSearch("");
@@ -448,6 +491,10 @@ const ChatContainer = () => {
 
   const handlePin = async (message) => {
     closeMessageMenu();
+    if (!isMessageOwnedBy(message, authUser?._id)) {
+      toast.error("You can only pin your own messages");
+      return;
+    }
     await pinMessage(message._id, !message.isPinned);
   };
 
@@ -473,6 +520,11 @@ const ChatContainer = () => {
   const startDelete = (message, intent = "delete") => {
     if (!isMessageOwnedBy(message, authUser?._id)) {
       toast.error("You can only delete your own messages");
+      closeMessageMenu();
+      return;
+    }
+    if (intent === "unsend" && !canUnsendMessage(message)) {
+      toast.error(`Messages can only be unsent within ${MESSAGE_UNSEND_WINDOW_MS / 60000} minutes`);
       closeMessageMenu();
       return;
     }
@@ -513,7 +565,7 @@ const ChatContainer = () => {
   useEffect(() => {
     if (!activeMessageMenu) return undefined;
     const closeOnOutsideClick = (event) => {
-      if (event.target.closest(".hama-message-action-menu")) return;
+      if (event.target instanceof Element && event.target.closest(".hama-message-action-menu")) return;
       closeMessageMenu();
     };
     const closeOnEscape = (event) => {
@@ -529,6 +581,7 @@ const ChatContainer = () => {
 
   useEffect(() => () => {
     if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    if (touchHoldTimerRef.current) clearTimeout(touchHoldTimerRef.current);
   }, []);
 
   const pinnedMessage = messages.find((message) => message.isPinned && !message.isDeleted);
@@ -613,11 +666,19 @@ const ChatContainer = () => {
                       isMyMessage ? "chat-end" : "chat-start"
                     } ${String(highlightedMessageId) === String(message._id) ? "hama-message-highlight" : ""}`}
                     onContextMenu={(event) => {
-                      if (message.isDeleted && !isMyMessage) return;
+                      if (message.isDeleted || message.isOptimistic) return;
                       event.preventDefault();
                       openMessageMenu(message, event.clientX, event.clientY);
                     }}
+                    onTouchStart={(event) => startMessageLongPress(event, message)}
+                    onTouchMove={moveMessageLongPress}
+                    onTouchEnd={clearTouchHold}
+                    onTouchCancel={clearTouchHold}
                     onClick={() => {
+                      if (ignoreTouchClickRef.current) {
+                        ignoreTouchClickRef.current = false;
+                        return;
+                      }
                       if (
                         !isMyMessage ||
                         message.isOptimistic ||
@@ -778,7 +839,7 @@ const ChatContainer = () => {
                       </div>
                     </div>
                   </div>
-                  {!message.isOptimistic && (!message.isDeleted || isMyMessage) && (
+                  {!message.isOptimistic && !message.isDeleted && (
                     <button
                       type="button"
                       className="hama-message-more"
@@ -880,38 +941,39 @@ const ChatContainer = () => {
           style={{ left: activeMessageMenu.x, top: activeMessageMenu.y }}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          {!activeMessageMenu.message.isDeleted && (
-            <>
-              <button role="menuitem" onClick={() => startReply(activeMessageMenu.message)}>
-                <Reply size={16} /> Reply
-              </button>
+            {!activeMessageMenu.message.isDeleted && (
+              <>
+                <button role="menuitem" onClick={() => startReply(activeMessageMenu.message)}>
+                  <Reply size={16} /> Reply
+                </button>
+                <button role="menuitem" onClick={() => void handleCopy(activeMessageMenu.message)}>
+                  <Copy size={16} /> Copy
+                </button>
+                {isMenuMessageOwned && (
+                  <>
               <button role="menuitem" onClick={() => startForward(activeMessageMenu.message)}>
                 <Forward size={16} /> Forward
               </button>
-              <button role="menuitem" onClick={() => void handleCopy(activeMessageMenu.message)}>
-                <Copy size={16} /> Copy
-              </button>
-              {isMenuMessageOwned && (
-                <button role="menuitem" onClick={() => void handlePin(activeMessageMenu.message)}>
-                  <Pin size={16} /> {activeMessageMenu.message.isPinned ? "Unpin message" : "Pin message"}
+                <button role="menuitem" onClick={() => startDelete(activeMessageMenu.message, "delete")}>
+                  <Trash2 size={16} /> Delete
                 </button>
-              )}
-            </>
-          )}
-          {isMenuMessageOwned && (
-            <button role="menuitem" onClick={() => startDelete(activeMessageMenu.message, "delete")}>
-              <Trash2 size={16} /> Delete
-            </button>
-          )}
-          {isMenuMessageOwned &&
-            !activeMessageMenu.message.isDeleted && (
               <button
                 role="menuitem"
                 className="is-destructive"
-                onClick={() => startDelete(activeMessageMenu.message, "unsend")}
+                  disabled={!canUnsendMessage(activeMessageMenu.message)}
+                  title={!canUnsendMessage(activeMessageMenu.message)
+                    ? `Messages can only be unsent within ${MESSAGE_UNSEND_WINDOW_MS / 60000} minutes`
+                    : "Remove this message for everyone"}
+                  onClick={() => startDelete(activeMessageMenu.message, "unsend")}
               >
                 <RotateCcw size={16} /> Unsend for everyone
               </button>
+                <button role="menuitem" onClick={() => void handlePin(activeMessageMenu.message)}>
+                  <Pin size={16} /> {activeMessageMenu.message.isPinned ? "Unpin message" : "Pin message"}
+                </button>
+                  </>
+                )}
+              </>
             )}
         </div>
       )}
@@ -995,11 +1057,10 @@ const ChatContainer = () => {
             <p className="text-sm">
               {deleteMode === "unsend"
                 ? "This removes your message for everyone in this conversation."
-                : "Choose whether to remove this message just for you or for everyone."}
+                : "This removes the message only from your chat view. The other participant will still see it."}
             </p>
 
-            {(deleteMode === "unsend" || deleteMode === "everyone" ||
-              (deleteMode === "delete" && isMessageOwnedBy(deletingMessage, authUser?._id))) && (
+            {deleteMode === "unsend" && (
               <>
                 <p className="text-sm">Select a reason (optional):</p>
                 {["Sent by mistake", "Wrong person", "Private"].map((reason) => (
@@ -1027,26 +1088,21 @@ const ChatContainer = () => {
                   type="button"
                   onClick={() => void handleDeleteMessage("unsend")}
                   className="is-destructive"
+                  disabled={!canUnsendMessage(deletingMessage)}
+                  title={!canUnsendMessage(deletingMessage)
+                    ? `Messages can only be unsent within ${MESSAGE_UNSEND_WINDOW_MS / 60000} minutes`
+                    : undefined}
                 >
                   Unsend for everyone
                 </button>
               ) : (
-                <>
-                  {isMessageOwnedBy(deletingMessage, authUser?._id) && (
-                    <button type="button" onClick={() => void handleDeleteMessage("me")}>
-                      Delete for me
-                    </button>
-                  )}
-                  {isMessageOwnedBy(deletingMessage, authUser?._id) && (
-                    <button
-                      type="button"
-                      className="is-destructive"
-                      onClick={() => void handleDeleteMessage("everyone")}
-                    >
-                      Delete for everyone
-                    </button>
-                  )}
-                </>
+                <button
+                  type="button"
+                  className="is-destructive"
+                  onClick={() => void handleDeleteMessage("me")}
+                >
+                  Delete for me
+                </button>
               )}
               <button
                 type="button"

@@ -8156,6 +8156,17 @@ body {
   background: #fff0f4;
 }
 
+.hama-message-action-menu button:disabled {
+  color: #a99daa;
+  background: transparent;
+  cursor: not-allowed;
+  opacity: .7;
+}
+
+.hama-message-action-menu button.is-destructive:disabled:hover {
+  background: transparent;
+}
+
 @keyframes hama-action-menu-in {
   from { transform: translateY(4px) scale(.98); opacity: 0; }
   to { transform: translateY(0) scale(1); opacity: 1; }

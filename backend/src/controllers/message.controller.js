@@ -6,6 +6,7 @@ import Status from "../models/Status.js";
 import { getReceiverSocketIds, io } from "../lib/socket.js";
 import { uploadMessageMedia } from "../lib/mediaUpload.js";
 import { canViewStatus } from "../lib/statusVisibility.js";
+import { canUnsendMessage, MESSAGE_UNSEND_WINDOW_MS } from "../lib/messageActionPolicy.js";
 
 const isValidObjectId = (id) => /^[a-f\d]{24}$/i.test(String(id || ""));
 
@@ -280,6 +281,7 @@ export const sendMessage = async (req, res) => {
             image: imageUrl,
             replyTo: replyTarget?._id || null,
             statusReply: statusReplySnapshot,
+            messageType: statusReply ? "status_reply" : "normal",
             clientRequestId: statusReply ? clientRequestId : undefined,
             ...mediaFields,
         })
@@ -344,13 +346,16 @@ export const forwardMessage = async (req, res) => {
             _id: messageId,
             isDeleted: { $ne: true },
             deletedFor: { $ne: userId },
-            $or: [
-                { Sender: userId },
-                { Reciever: userId },
-            ],
         }).populate("Sender", "fullName");
         if (!originalMessage) {
             return res.status(404).json({ message: "Message is not available to forward" });
+        }
+        if (![originalMessage.Sender?._id, originalMessage.Reciever]
+            .some((participantId) => String(participantId) === String(userId))) {
+            return res.status(403).json({ message: "You are not a participant in this conversation" });
+        }
+        if (String(originalMessage.Sender?._id || originalMessage.Sender) !== String(userId)) {
+            return res.status(403).json({ message: "You can only forward your own messages" });
         }
 
         const recipients = await User.find({ _id: { $in: uniqueRecipientIds } })
@@ -412,17 +417,23 @@ export const deleteMessageForMe = async (req, res) => {
 
         const message = await Message.findById(messageId);
         if (!message) return res.status(404).json({ message: "Message not found" });
-        if (![message.Sender, message.Reciever].some((id) => String(id) === String(userId))) {
-            return res.status(403).json({ message: "You are not a participant in this conversation" });
-        }
         if (String(message.Sender) !== String(userId)) {
             return res.status(403).json({ message: "You can only delete your own messages" });
         }
+        if (message.isDeleted) {
+            return res.status(400).json({ message: "This message has already been unsent" });
+        }
 
-        await Message.updateOne(
-            { _id: message._id },
+        if (message.deletedFor.some((id) => String(id) === String(userId))) {
+            return res.status(200).json({ deleted: true, messageId: String(message._id) });
+        }
+        const result = await Message.updateOne(
+            { _id: message._id, Sender: userId, isDeleted: { $ne: true } },
             { $addToSet: { deletedFor: userId } }
         );
+        if (!result.modifiedCount) {
+            return res.status(409).json({ message: "Message is no longer available" });
+        }
         const payload = {
             messageId: String(message._id),
             userId: String(userId),
@@ -435,10 +446,91 @@ export const deleteMessageForMe = async (req, res) => {
         if (String(message.Reciever) === String(userId) && !message.seen && !message.isDeleted) {
             unreadCount = await sendUnreadCount(userId, message.Sender);
         }
-        return res.status(200).json({ deleted: true, unreadCount });
+        return res.status(200).json({ deleted: true, messageId: String(message._id), unreadCount });
     } catch (error) {
         console.error("Error in deleteMessageForMe:", error);
         return res.status(500).json({ message: "Could not delete message for you" });
+    }
+};
+
+export const unsendMessage = async (req, res) => {
+    try {
+        const { id: messageId } = req.params;
+        const userId = req.user._id;
+        const { reason } = req.body || {};
+        if (!isValidObjectId(messageId)) {
+            return res.status(400).json({ message: "Invalid message" });
+        }
+        const validReasons = ["Sent by mistake", "Wrong person", "Private"];
+        if (reason && !validReasons.includes(reason)) {
+            return res.status(400).json({ message: "Invalid unsend reason" });
+        }
+
+        const message = await Message.findById(messageId);
+        if (!message) return res.status(404).json({ message: "Message not found" });
+        if (String(message.Sender) !== String(userId)) {
+            return res.status(403).json({ message: "You can only unsend your own messages" });
+        }
+        if (message.isDeleted) {
+            return res.status(200).json({ unsent: true, messageId: String(message._id) });
+        }
+        if (!canUnsendMessage(message)) {
+            return res.status(403).json({
+                message: `Messages can only be unsent within ${MESSAGE_UNSEND_WINDOW_MS / 60000} minutes`,
+            });
+        }
+
+        const unsentMessage = await Message.findOneAndUpdate(
+            {
+                _id: message._id,
+                Sender: userId,
+                isDeleted: { $ne: true },
+                createdAt: { $gte: new Date(Date.now() - MESSAGE_UNSEND_WINDOW_MS) },
+            },
+            {
+                $set: {
+                    isDeleted: true,
+                    deletedAt: new Date(),
+                    deleteReason: reason || null,
+                    text: null,
+                    image: null,
+                    mediaUrl: null,
+                    mediaPublicId: null,
+                    mediaType: null,
+                    mediaName: null,
+                    mediaMimeType: null,
+                    mediaSize: null,
+                    mediaDuration: null,
+                    isPinned: false,
+                    pinnedAt: null,
+                    pinnedBy: null,
+                },
+            },
+            { new: true }
+        );
+        if (!unsentMessage) {
+            const latestMessage = await Message.findById(message._id).select("isDeleted createdAt");
+            if (latestMessage?.isDeleted) {
+                return res.status(200).json({ unsent: true, messageId: String(message._id) });
+            }
+            return res.status(403).json({
+                message: `Messages can only be unsent within ${MESSAGE_UNSEND_WINDOW_MS / 60000} minutes`,
+            });
+        }
+
+        const payload = {
+            messageId: String(unsentMessage._id),
+            reason: unsentMessage.deleteReason,
+        };
+        new Set([
+            ...getReceiverSocketIds(unsentMessage.Sender),
+            ...getReceiverSocketIds(unsentMessage.Reciever),
+        ]).forEach((socketId) => io.to(socketId).emit("messageDeleted", payload));
+        if (!unsentMessage.seen) await sendUnreadCount(unsentMessage.Reciever, unsentMessage.Sender);
+        return res.status(200).json({ unsent: true, messageId: String(unsentMessage._id) });
+    } catch (error) {
+        console.error("Error in unsendMessage:", error);
+        return res.status(500).json({ message: "Could not unsend message" });
     }
 };
 
@@ -863,10 +955,12 @@ export const deleteMessage = async (req, res) => {
         const { reason } = req.body;
         const userId = req.user._id;
 
+        if (!isValidObjectId(messageId)) {
+            return res.status(400).json({ message: "Invalid message" });
+        }
         const message = await Message.findById(messageId);
         if (!message) return res.status(404).json({ message: "Message not found" });
 
-        // Sirf sender hi delete kar sakta hai
         if (message.Sender.toString() !== userId.toString()) {
             return res.status(403).json({ message: "You can only delete your own messages" });
         }
@@ -876,6 +970,11 @@ export const deleteMessage = async (req, res) => {
         }
         if (message.isDeleted) {
             return res.status(200).json({ message: "Message already deleted", data: message });
+        }
+        if (!canUnsendMessage(message)) {
+            return res.status(403).json({
+                message: `Messages can only be unsent within ${MESSAGE_UNSEND_WINDOW_MS / 60000} minutes`,
+            });
         }
 
         message.isDeleted = true;

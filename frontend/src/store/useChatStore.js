@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { axiosInstance } from "../lib/axios";
 import toast from "react-hot-toast";
 import { useAuthStore } from "./useAuthStore";
-import { isMessageOwnedBy } from "../lib/messageOwnership";
+import { canUnsendMessage, isMessageOwnedBy } from "../lib/messageOwnership";
 
 let messagesRequestId = 0;
 let callEventsRequestId = 0;
@@ -306,9 +306,9 @@ export const useChatStore = create((set, get) => ({
         }
     },
 
-    deleteMessage: async (messageId, mode = "everyone", reason) => {
+    deleteMessage: async (messageId, mode = "me", reason) => {
         const { authUser } = useAuthStore.getState();
-        if (!["me", "everyone"].includes(mode)) {
+        if (!["me", "unsend"].includes(mode)) {
             toast.error("Choose a valid delete action");
             return false;
         }
@@ -316,6 +316,10 @@ export const useChatStore = create((set, get) => ({
             (String(get().selectedMessage?._id) === String(messageId) ? get().selectedMessage : null);
         if (!isMessageOwnedBy(message, authUser?._id)) {
             toast.error("You can only delete your own messages");
+            return false;
+        }
+        if (mode === "unsend" && !canUnsendMessage(message)) {
+            toast.error("Messages can only be unsent within 10 minutes");
             return false;
         }
 
@@ -329,11 +333,27 @@ export const useChatStore = create((set, get) => ({
                         if (response.data.unreadCount > 0) unreadMessages[conversationId] = response.data.unreadCount;
                         else delete unreadMessages[conversationId];
                     }
+                    const visibleMessages = state.messages.filter((item) =>
+                        String(item._id) !== String(messageId)
+                    );
+                    const lastMessage = [...visibleMessages].reverse().find((item) =>
+                        [item.Sender, item.Reciever].some(
+                            (participantId) => String(participantId) === conversationId
+                        )
+                    );
                     return {
-                        messages: state.messages.filter((message) => String(message._id) !== String(messageId)),
+                        messages: visibleMessages,
                         unreadMessages,
+                        chats: state.chats.map((chat) =>
+                            String(chat._id) === conversationId &&
+                            String(chat.lastMessage?._id) === String(messageId)
+                                ? { ...chat, lastMessage: lastMessage || null }
+                                : chat
+                        ),
                     };
                 });
+                toast.success("Message deleted for you");
+                void get().getMyChatPartners();
                 return true;
             } catch (error) {
                 toast.error(error.response?.data?.message || "Could not delete message for you");
@@ -341,21 +361,46 @@ export const useChatStore = create((set, get) => ({
             }
         }
 
-        const socket = useAuthStore.getState().socket;
-        if (!socket?.connected) {
-            toast.error("Connection lost. Please reconnect and try again.");
+        try {
+            const response = await axiosInstance.delete(`/messages/unsend/${messageId}`, {
+                data: { reason },
+            });
+            const removedContent = {
+                isDeleted: true,
+                text: null,
+                image: null,
+                mediaUrl: null,
+                mediaPublicId: null,
+                mediaType: null,
+                mediaName: null,
+                mediaMimeType: null,
+                mediaSize: null,
+                mediaDuration: null,
+                isPinned: false,
+                pinnedAt: null,
+                pinnedBy: null,
+                deleteReason: reason || null,
+            };
+            set((state) => ({
+                messages: state.messages.map((item) =>
+                    String(item._id) === String(messageId)
+                        ? { ...item, ...removedContent }
+                        : item.replyTo && String(item.replyTo._id) === String(messageId)
+                            ? { ...item, replyTo: { ...item.replyTo, isDeleted: true } }
+                            : item
+                ),
+                chats: state.chats.map((chat) =>
+                    String(chat.lastMessage?._id) === String(messageId)
+                        ? { ...chat, lastMessage: { ...chat.lastMessage, ...removedContent } }
+                        : chat
+                ),
+            }));
+            toast.success("Message unsent for everyone");
+            return Boolean(response.data?.unsent);
+        } catch (error) {
+            toast.error(error.response?.data?.message || "Could not unsend message");
             return false;
         }
-        return new Promise((resolve) => {
-            socket.emit("deleteMessage", { messageId, reason }, (response) => {
-                if (!response?.success) {
-                    toast.error(response?.message || "Could not unsend message");
-                    resolve(false);
-                    return;
-                }
-                resolve(true);
-            });
-        });
     },
 
     pinMessage: async (messageId, pinned) => {
@@ -386,6 +431,7 @@ export const useChatStore = create((set, get) => ({
                     };
                 }),
             }));
+            toast.success(pinned ? "Message pinned" : "Message unpinned");
             return true;
         } catch (error) {
             toast.error(error.response?.data?.message || "Could not update pinned message");

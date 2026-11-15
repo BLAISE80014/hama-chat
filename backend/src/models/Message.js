@@ -88,6 +88,12 @@ const MessageSchema = new mongoose.Schema({
         type: StatusReplySchema,
         default: undefined,
     },
+    messageType: {
+        type: String,
+        enum: ["normal", "status_reply"],
+        default: "normal",
+        index: true,
+    },
     clientRequestId: {
         type: String,
         maxlength: 64,

@@ -7,6 +7,7 @@ import { socketAuthMiddleware } from "../middleware/socket.middleware.js";
 import Message from "../models/Message.js";
 import User from "../models/User.js";
 import CallEvent from "../models/CallEvent.js";
+import { canUnsendMessage, MESSAGE_UNSEND_WINDOW_MS } from "./messageActionPolicy.js";
 
 const app = express();
 const server = http.createServer(app);
@@ -497,6 +498,13 @@ io.on("connection", (socket) => {
                 callback?.({ success: true });
                 return;
             }
+            if (!canUnsendMessage(message)) {
+                callback?.({
+                    success: false,
+                    message: `Messages can only be unsent within ${MESSAGE_UNSEND_WINDOW_MS / 60000} minutes`,
+                });
+                return;
+            }
 
             const validReasons = ["Sent by mistake", "Wrong person", "Private"];
             if (reason && !validReasons.includes(reason)) {
@@ -504,45 +512,60 @@ io.on("connection", (socket) => {
                 return;
             }
 
-            message.isDeleted = true;
-            message.deletedAt = new Date();
-            message.deleteReason = reason || null;
-            message.text = null;
-            message.image = null;
-            message.mediaUrl = null;
-            message.mediaPublicId = null;
-            message.mediaType = null;
-            message.mediaName = null;
-            message.mediaMimeType = null;
-            message.mediaSize = null;
-            message.mediaDuration = null;
-            message.isPinned = false;
-            message.pinnedAt = null;
-            message.pinnedBy = null;
-
-            await message.save();
+            const unsentMessage = await Message.findOneAndUpdate(
+                {
+                    _id: message._id,
+                    Sender: userId,
+                    isDeleted: { $ne: true },
+                    createdAt: { $gte: new Date(Date.now() - MESSAGE_UNSEND_WINDOW_MS) },
+                },
+                {
+                    $set: {
+                        isDeleted: true,
+                        deletedAt: new Date(),
+                        deleteReason: reason || null,
+                        text: null,
+                        image: null,
+                        mediaUrl: null,
+                        mediaPublicId: null,
+                        mediaType: null,
+                        mediaName: null,
+                        mediaMimeType: null,
+                        mediaSize: null,
+                        mediaDuration: null,
+                        isPinned: false,
+                        pinnedAt: null,
+                        pinnedBy: null,
+                    },
+                },
+                { new: true }
+            );
+            if (!unsentMessage) {
+                callback?.({ success: false, message: "Message is no longer available to unsend" });
+                return;
+            }
 
             const payload = {
-                messageId: message._id,
-                reason: message.deleteReason,
+                messageId: unsentMessage._id,
+                reason: unsentMessage.deleteReason,
             };
 
             const participantSocketIds = new Set([
-                ...getReceiverSocketIds(message.Sender),
-                ...getReceiverSocketIds(message.Reciever),
+                ...getReceiverSocketIds(unsentMessage.Sender),
+                ...getReceiverSocketIds(unsentMessage.Reciever),
             ]);
             participantSocketIds.forEach((id) => {
                 io.to(id).emit("messageDeleted", payload);
             });
-            if (!message.seen) {
+            if (!unsentMessage.seen) {
                 const unreadCount = await Message.countDocuments({
                     Sender: userId,
-                    Reciever: message.Reciever,
+                    Reciever: unsentMessage.Reciever,
                     seen: false,
                     isDeleted: { $ne: true },
                     deletedFor: { $ne: message.Reciever },
                 });
-                getReceiverSocketIds(message.Reciever).forEach((id) => {
+                getReceiverSocketIds(unsentMessage.Reciever).forEach((id) => {
                     io.to(id).emit("unreadCountUpdated", {
                         conversationId: userId,
                         count: unreadCount,
