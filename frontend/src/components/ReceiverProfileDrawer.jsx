@@ -41,7 +41,7 @@ const ReceiverProfileDrawer = ({ docked = false, onDismiss }) => {
     const [showMoreOptions, setShowMoreOptions] = useState(false);
 
     const contactId = selectedUser?._id;
-    const isOpen = docked ? Boolean(contactId) : showReceiverProfile;
+    const isOpen = docked ? Boolean(contactId && showReceiverProfile) : showReceiverProfile;
     const isOnline = onlineUsers.some((id) => String(id) === String(contactId));
     const isBlocked = blockedUsers.some((id) => String(id) === String(contactId));
     const profilePicture = profile
@@ -184,15 +184,14 @@ const ReceiverProfileDrawer = ({ docked = false, onDismiss }) => {
             >
                 <header className="hama-profile-drawer-heading flex items-center justify-between p-4 border-b border-gray-300/20">
                     <h2 className="font-semibold text-lg">Profile Info</h2>
-                    {!docked && (
-                        <button
-                            type="button"
-                            onClick={closeProfile}
-                            aria-label="Close profile"
-                        >
-                            <X size={22} />
-                        </button>
-                    )}
+                    <button
+                        type="button"
+                        onClick={closeProfile}
+                        aria-label="Close profile"
+                        className="hama-profile-drawer-close"
+                    >
+                        <X size={20} />
+                    </button>
                 </header>
 
                 {loading ? (

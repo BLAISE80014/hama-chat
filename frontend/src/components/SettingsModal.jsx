@@ -149,7 +149,7 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
             <section className="hama-account-drawer" role="dialog" aria-modal="true" aria-labelledby="account-title">
                 <header className="hama-account-header">
                     <div>
-                        <span className="hama-account-eyebrow">YAPYAP ACCOUNT</span>
+                        <span className="hama-account-eyebrow">ISANO CHAT ACCOUNT</span>
                         <h2 id="account-title">
                         {section === 'profile'
                             ? 'Your profile'
@@ -252,7 +252,7 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
 
                     {section === 'edit' && (
                         <form className="hama-account-edit-form" onSubmit={handleUpdateDetails}>
-                            <p className="hama-account-form-hint">Update the details shown on your YAPYAP account.</p>
+                            <p className="hama-account-form-hint">Update the details shown on your ISANO CHAT account.</p>
                             <AccountField
                                 icon={UserRound}
                                 label="Full name"

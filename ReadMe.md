@@ -1,5 +1,5 @@
 
-# YAPYAP
+# ISANO CHAT
 ## Purple Real-Time Chat App
 
 This Application use for Sending & Recieving the Messages to the one user to 2nd user ; 

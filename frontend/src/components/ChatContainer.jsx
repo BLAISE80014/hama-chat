@@ -427,6 +427,24 @@ const ChatContainer = () => {
     highlightTimerRef.current = setTimeout(() => setHighlightedMessageId(null), 1700);
   }, []);
 
+  const searchMessages = useCallback((query) => {
+    const normalizedQuery = query.toLocaleLowerCase();
+    const match = [...messages].reverse().find((message) => {
+      const searchableText = [
+        message.text,
+        message.statusReply?.text,
+        message.mediaName,
+      ].filter(Boolean).join(" ").toLocaleLowerCase();
+      return searchableText.includes(normalizedQuery);
+    });
+
+    if (!match) {
+      toast.error("No matching messages in this conversation");
+      return;
+    }
+    scrollToMessage(match._id);
+  }, [messages, scrollToMessage]);
+
   const openMessageMenu = (message, x, y) => {
     const menuWidth = 210;
     const menuHeight = isMessageOwnedBy(message, authUser?._id) ? 270 : 100;
@@ -605,7 +623,7 @@ const ChatContainer = () => {
 
   return (
     <div className="hama-chat-area">
-      <ChatHeader />
+      <ChatHeader onSearchMessages={searchMessages} />
 
       {pinnedMessage && (
         <button

@@ -73,9 +73,11 @@ const Login = () => {
       <div className="auth-card">
         <section className="auth-brand-panel">
           <div className="auth-logo">
-            <span className="auth-logo-mark"><MessageCircleMore size={25} /></span>
+            <span className="auth-logo-mark">
+              <img className="isano-brand-image" src="/isano-chat-community.png" alt="" />
+            </span>
             <span className="auth-logo-copy">
-              <strong>YAPYAP</strong>
+            <strong>ISANO CHAT</strong>
               <span>Connect • Chat • Share</span>
             </span>
           </div>
@@ -101,7 +103,7 @@ const Login = () => {
         <section className="auth-form-panel">
           <header className="auth-form-heading">
             <h1>Welcome Back!</h1>
-            <p>Sign in to your YAPYAP account</p>
+            <p>Sign in to your ISANO CHAT account</p>
           </header>
           <form onSubmit={handleSubmit} className="auth-form">
             <div className="auth-field">

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { ChevronRight, Crown, LogOut, MessageCircleMore, Search, Settings, SquarePen } from 'lucide-react'
+import { ChevronRight, Crown, LogOut, Search, Settings, SquarePen } from 'lucide-react'
 import { useChatStore } from '../store/useChatStore'
 import { useAuthStore } from '../store/useAuthStore'
 import ProfileHeader from '../components/ProfileHeader'
@@ -18,7 +18,13 @@ import StatusViewer from '../components/StatusViewer'
 import { useStatusStore } from '../store/useStatusStore'
 
 const Chatpage = () => {
-  const { ActiveTab, selectedUser, setActiveTab } = useChatStore()
+  const {
+    ActiveTab,
+    selectedUser,
+    setActiveTab,
+    showReceiverProfile,
+    setShowReceiverProfile,
+  } = useChatStore()
   const { logout, socket } = useAuthStore()
   const { isMobile, isTablet } = useWindowSize()
   const [searchQuery, setSearchQuery] = useState('')
@@ -31,6 +37,7 @@ const Chatpage = () => {
   const featurePage = ActiveTab === 'media' ? <MediaLibrary /> : <StatusPage />
   const showDockedProfile = Boolean(
     selectedUser &&
+    showReceiverProfile &&
     !isFeaturePage &&
     !isTablet
   )
@@ -48,6 +55,11 @@ const Chatpage = () => {
     void loadStatuses()
     return subscribeToStatusEvents()
   }, [socket, loadStatuses, subscribeToStatusEvents])
+
+  useEffect(() => {
+    if (isMobile || isTablet) return
+    setShowReceiverProfile(Boolean(selectedUser))
+  }, [isMobile, isTablet, selectedUser, setShowReceiverProfile])
 
   const conversationList = ActiveTab === 'contacts'
     ? <ContactList searchQuery={searchQuery} />
@@ -87,9 +99,11 @@ const Chatpage = () => {
     <aside className="hama-left-panel">
       <header className="hama-left-brand-row">
         <div className="hama-brand">
-          <span className="hama-brand-mark"><MessageCircleMore size={25} /></span>
+          <span className="hama-brand-mark">
+            <img className="isano-brand-image" src="/isano-chat-community.png" alt="" />
+          </span>
           <span className="hama-brand-copy">
-            <strong>YAPYAP</strong>
+            <strong>ISANO CHAT</strong>
             <small>Chat · Connect · Share</small>
           </span>
         </div>
@@ -120,10 +134,10 @@ const Chatpage = () => {
       </div>
 
       <div className="hama-left-footer">
-        <div className="hama-premium-banner" aria-label="YAPYAP Premium">
+        <div className="hama-premium-banner" aria-label="ISANO CHAT Premium">
           <span className="hama-premium-crown"><Crown size={24} fill="currentColor" /></span>
           <span>
-            <strong>YAPYAP Premium</strong>
+            <strong>ISANO CHAT Premium</strong>
             <small>Chat better, together!</small>
           </span>
           <ChevronRight size={20} aria-hidden="true" />
@@ -165,9 +179,11 @@ const Chatpage = () => {
           <div className="hama-mobile-shell">
             <header className="hama-mobile-top">
               <div className="hama-brand">
-                <span className="hama-brand-mark"><MessageCircleMore size={23} /></span>
+                <span className="hama-brand-mark">
+                  <img className="isano-brand-image" src="/isano-chat-community.png" alt="" />
+                </span>
                 <span className="hama-brand-copy">
-                  <strong>YAPYAP</strong>
+                  <strong>ISANO CHAT</strong>
                   <small>Connect · Chat · Share</small>
                 </span>
               </div>
@@ -181,6 +197,14 @@ const Chatpage = () => {
               </div>
             </header>
             <ProfileHeader onOpenSettings={openAccountProfile} />
+            <div className="hama-premium-banner hama-mobile-premium" aria-label="ISANO CHAT Premium">
+              <span className="hama-premium-crown"><Crown size={22} fill="currentColor" /></span>
+              <span>
+                <strong>ISANO CHAT Premium</strong>
+                <small>Chat better, together!</small>
+              </span>
+              <ChevronRight size={19} aria-hidden="true" />
+            </div>
             <ActiveTabSwitch />
             {isFeaturePage
               ? <div className="hama-mobile-feature">{featurePage}</div>
@@ -212,7 +236,10 @@ const Chatpage = () => {
           </main>
         )}
         {showDockedProfile && (
-          <ReceiverProfileDrawer docked />
+          <ReceiverProfileDrawer
+            docked
+            onDismiss={() => setShowReceiverProfile(false)}
+          />
         )}
       </div>
       {isTablet && <ReceiverProfileDrawer />}

@@ -53,6 +53,7 @@ const ProfileHeader = ({ onOpenSettings, compact = false }) => {
             <button type="button" className="hama-profile-copy" onClick={onOpenSettings} aria-label="Open your profile">
                 <strong title={authUser?.fullName}>{authUser?.fullName}</strong>
                 <span><i />{isOnline ? 'Online' : 'Offline'}</span>
+                {authUser?.username && <small>@{authUser.username}</small>}
             </button>
             <button
                 type="button"

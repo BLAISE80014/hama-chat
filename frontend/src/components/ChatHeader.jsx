@@ -1,13 +1,34 @@
-import React, { useEffect, useState } from 'react'
-import { XCircleIcon, ArrowLeftIcon, Pencil, Trash2, X, Phone, Video } from 'lucide-react'
+import React, { useEffect, useRef, useState } from 'react'
+import {
+    XCircleIcon,
+    ArrowLeftIcon,
+    Pencil,
+    Trash2,
+    X,
+    Phone,
+    Video,
+    Search,
+    MoreVertical,
+    PanelRightClose,
+    PanelRightOpen,
+    Image as ImageIcon,
+} from 'lucide-react'
 import { useChatStore } from '../store/useChatStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useCallStore } from '../store/useCallStore';
 import useWindowSize from '../hooks/useWindowSize';
 import StatusAvatar from './StatusAvatar';
 
-const ChatHeader = () => {
-    const { selectedUser, setSelectedUser, setShowReceiverProfile, selectedMessage, setSelectedMessage, } = useChatStore();
+const ChatHeader = ({ onSearchMessages }) => {
+    const {
+        selectedUser,
+        setSelectedUser,
+        setShowReceiverProfile,
+        showReceiverProfile,
+        setActiveTab,
+        selectedMessage,
+        setSelectedMessage,
+    } = useChatStore();
     const { onlineUsers } = useAuthStore();
     const startCall = useCallStore((state) => state.startCall);
     const isSelectedUserOnline = onlineUsers.some(
@@ -15,6 +36,14 @@ const ChatHeader = () => {
 );
     const { isMobile } = useWindowSize();
     const [editableMessageId, setEditableMessageId] = useState(null);
+    const [searchOpen, setSearchOpen] = useState(false);
+    const [searchValue, setSearchValue] = useState('');
+    const [showMoreOptions, setShowMoreOptions] = useState(false);
+    const searchInputRef = useRef(null);
+
+    useEffect(() => {
+        if (searchOpen) searchInputRef.current?.focus();
+    }, [searchOpen]);
 
     useEffect(() => {
         const handleEscapekey = (event) => {
@@ -127,6 +156,19 @@ const ChatHeader = () => {
                 <div className="hama-header-actions">
                     <button
                         type="button"
+                        onClick={() => {
+                            setSearchOpen((open) => !open);
+                            setShowMoreOptions(false);
+                        }}
+                        aria-label="Search this conversation"
+                        aria-expanded={searchOpen}
+                        title="Search conversation"
+                        className="hama-header-utility-button"
+                    >
+                        <Search size={20} aria-hidden="true" />
+                    </button>
+                    <button
+                        type="button"
                         onClick={() => startCall(selectedUser, 'video')}
                         aria-label={`Start video call with ${selectedUser?.fullName || 'contact'}`}
                         title="Video call"
@@ -145,6 +187,34 @@ const ChatHeader = () => {
                     </button>
                     <button
                         type="button"
+                        onClick={() => {
+                            setShowMoreOptions((open) => !open);
+                            setSearchOpen(false);
+                        }}
+                        aria-label="Conversation options"
+                        aria-expanded={showMoreOptions}
+                        title="More options"
+                        className="hama-header-utility-button"
+                    >
+                        <MoreVertical size={20} aria-hidden="true" />
+                    </button>
+                    {!isMobile && (
+                        <button
+                            type="button"
+                            onClick={() => setShowReceiverProfile(!showReceiverProfile)}
+                            aria-label={showReceiverProfile ? "Hide contact profile" : "Show contact profile"}
+                            aria-expanded={showReceiverProfile}
+                            title={showReceiverProfile ? "Hide profile" : "Show profile"}
+                            className="hama-header-utility-button hama-profile-toggle-button"
+                        >
+                            {showReceiverProfile
+                                ? <PanelRightClose size={20} aria-hidden="true" />
+                                : <PanelRightOpen size={20} aria-hidden="true" />
+                            }
+                        </button>
+                    )}
+                    <button
+                        type="button"
                         onClick={() => setSelectedUser(null)}
                         aria-label="Close conversation"
                         className='hama-header-close'
@@ -155,6 +225,52 @@ const ChatHeader = () => {
                         }
                     </button>
                 </div>
+                {searchOpen && (
+                    <form
+                        className="hama-chat-search-popover"
+                        role="search"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            const query = searchValue.trim();
+                            if (query) onSearchMessages?.(query);
+                            setSearchOpen(false);
+                        }}
+                    >
+                        <Search size={17} aria-hidden="true" />
+                        <input
+                            ref={searchInputRef}
+                            value={searchValue}
+                            onChange={(event) => setSearchValue(event.target.value)}
+                            placeholder="Find a message..."
+                            aria-label="Find a message in this conversation"
+                        />
+                        <button type="submit" disabled={!searchValue.trim()}>Find</button>
+                    </form>
+                )}
+                {showMoreOptions && (
+                    <div className="hama-chat-header-menu" role="menu">
+                        <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                                setShowReceiverProfile(true);
+                                setShowMoreOptions(false);
+                            }}
+                        >
+                            <PanelRightOpen size={16} /> Contact profile
+                        </button>
+                        <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                                setActiveTab('media');
+                                setShowMoreOptions(false);
+                            }}
+                        >
+                            <ImageIcon size={16} /> Shared media
+                        </button>
+                    </div>
+                )}
             </header>
         )
     )

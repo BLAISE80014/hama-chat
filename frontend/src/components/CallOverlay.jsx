@@ -111,7 +111,7 @@ const CallOverlay = () => {
             <img src={call.peer?.profilepic || '/avatar.jpg'} alt="" />
           )}
           <div>
-            <h2>{call.peer?.fullName || 'YAPYAP contact'}</h2>
+            <h2>{call.peer?.fullName || 'ISANO CHAT contact'}</h2>
             <p>{statusText}</p>
           </div>
         </div>
