@@ -8,6 +8,7 @@ import PageLoader from './loader/PageLoader'
 import { Toaster } from 'react-hot-toast'
 import { useChatStore } from './store/useChatStore'
 import { registerNotificationServiceWorker } from './lib/desktopNotifications'
+import { prefetchIceServers } from './lib/iceServers'
 
 const App = () => {
   const { checkAuth, authUser, isCheckingAuth ,socket  } = useAuthStore()
@@ -19,6 +20,13 @@ const App = () => {
       console.error('Could not register the notification service worker:', error)
     })
     return undefined
+  }, [authUser])
+
+  useEffect(() => {
+    if (!authUser) return
+    prefetchIceServers().catch((error) => {
+      console.error('Could not prefetch call ICE servers; using STUN fallback:', error)
+    })
   }, [authUser])
 
   useEffect(() => {

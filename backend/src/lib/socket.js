@@ -32,7 +32,9 @@ const userSocketMap = new Map();
 const callSessions = new Map();
 const userActiveCallMap = new Map();
 const callTimers = new Map();
+const callDisconnectTimers = new Map();
 const CALL_RING_TIMEOUT_MS = 45_000;
+const CALL_RECONNECT_GRACE_MS = 15_000;
 
 export function getReceiverSocketId(userId) {
     const sockets = userSocketMap.get(String(userId));
@@ -41,6 +43,13 @@ export function getReceiverSocketId(userId) {
 
 export function getReceiverSocketIds(userId) {
     return [...(userSocketMap.get(String(userId)) || [])];
+}
+
+export function syncSocketUserBlockedUsers(userId, blockedUsers) {
+    getReceiverSocketIds(userId).forEach((socketId) => {
+        const userSocket = io.sockets.sockets.get(socketId);
+        if (userSocket?.user) userSocket.user.blockedUsers = blockedUsers;
+    });
 }
 
 export function getOnlineUserIds() {
@@ -79,7 +88,37 @@ function emitCallEvent(event) {
     socketIds.forEach((socketId) => io.to(socketId).emit("callEventUpdated", payload));
 }
 
+function queueCallEventUpdate(call, fields) {
+    call.eventWriteChain = (call.eventWriteChain || Promise.resolve())
+        .then(() => CallEvent.findOneAndUpdate(
+            { callId: call.callId },
+            {
+                $setOnInsert: {
+                    callerId: call.callerId,
+                    receiverId: call.receiverId,
+                    callType: call.callType,
+                    startedAt: call.startedAt,
+                },
+                $set: fields,
+            },
+            { new: true, upsert: true, setDefaultsOnInsert: true }
+        ).maxTimeMS(5000))
+        .then(emitCallEvent)
+        .catch((error) => {
+            console.error("Could not save call event:", error);
+        });
+}
+
 const isValidUserId = (id) => typeof id === "string" && /^[a-f\d]{24}$/i.test(id);
+
+function clearCallDisconnectTimers(callId) {
+    for (const [timerKey, timer] of callDisconnectTimers) {
+        if (timerKey.startsWith(`${callId}:`)) {
+            clearTimeout(timer);
+            callDisconnectTimers.delete(timerKey);
+        }
+    }
+}
 
 function finishCall(callId, reason, { rejected = false } = {}) {
     const call = callSessions.get(callId);
@@ -87,6 +126,7 @@ function finishCall(callId, reason, { rejected = false } = {}) {
 
     clearTimeout(callTimers.get(callId));
     callTimers.delete(callId);
+    clearCallDisconnectTimers(callId);
     callSessions.delete(callId);
 
     if (userActiveCallMap.get(call.callerId) === callId) {
@@ -109,19 +149,13 @@ function finishCall(callId, reason, { rejected = false } = {}) {
     const durationSeconds = call.answeredAt
         ? Math.max(0, Math.floor((endedAt.getTime() - call.answeredAt.getTime()) / 1000))
         : 0;
-    void CallEvent.findOneAndUpdate(
-        { callId, status: { $in: ["ringing", "active"] } },
-        { $set: { status, endedAt, durationSeconds, endReason: reason } },
-        { new: true }
-    )
-        .then(emitCallEvent)
-        .catch((error) => console.error("Could not save call event outcome:", error));
+    queueCallEventUpdate(call, { status, endedAt, durationSeconds, endReason: reason });
 
     if (rejected) {
-        io.to(call.callerSocketId).emit("callRejected", { callId, reason });
+        if (call.callerSocketId) io.to(call.callerSocketId).emit("callRejected", { callId, reason });
     } else {
-        io.to(call.callerSocketId).emit("callEnded", { callId, reason });
-        io.to(call.receiverSocketId).emit("callEnded", { callId, reason });
+        if (call.callerSocketId) io.to(call.callerSocketId).emit("callEnded", { callId, reason });
+        if (call.receiverSocketId) io.to(call.receiverSocketId).emit("callEnded", { callId, reason });
     }
 
     return true;
@@ -149,8 +183,45 @@ io.on("connection", (socket) => {
 
     emitOnlineUsers();
 
+    socket.on("resumeCall", ({ callId } = {}, callback) => {
+        const call = callSessions.get(callId);
+        const isCaller = call?.callerId === userId;
+        const isReceiver = call?.receiverId === userId;
+        const socketField = isCaller ? "callerSocketId" : "receiverSocketId";
+        const peerSocketId = isCaller ? call?.receiverSocketId : call?.callerSocketId;
+        if (!call || (!isCaller && !isReceiver) || call.status === "ended") {
+            failCallRequest(callback, "This call is no longer active");
+            return;
+        }
+
+        const previousSocketId = call[socketField];
+        if (
+            previousSocketId &&
+            previousSocketId !== socket.id &&
+            io.sockets.sockets.get(previousSocketId)?.connected
+        ) {
+            failCallRequest(callback, "This call is active in another session");
+            return;
+        }
+
+        clearTimeout(callDisconnectTimers.get(`${callId}:${userId}`));
+        callDisconnectTimers.delete(`${callId}:${userId}`);
+        call[socketField] = socket.id;
+        if (peerSocketId) io.to(peerSocketId).emit("callPeerReconnected", { callId });
+
+        if (isReceiver && call.status === "ringing") {
+            socket.emit("incomingCall", {
+                callId,
+                caller: call.caller,
+                callType: call.callType,
+                offer: call.offer,
+            });
+        }
+        callback?.({ success: true, status: call.status });
+    });
+
     // CALL SIGNALING: the authenticated socket identity is always authoritative.
-    socket.on("callUser", async ({ receiverId, callType, offer } = {}, callback) => {
+    socket.on("callUser", ({ receiverId, callType, offer } = {}, callback) => {
         const targetId = typeof receiverId === "string" ? receiverId : "";
         if (
             !isValidUserId(targetId) ||
@@ -169,87 +240,65 @@ io.on("connection", (socket) => {
             return;
         }
 
-        const receiverSocketId = getReceiverSocketIds(targetId)[0];
-        if (!receiverSocketId) {
+        const receiverSocketId = getReceiverSocketIds(targetId).find((id) => {
+            const candidateSocket = io.sockets.sockets.get(id);
+            return candidateSocket?.connected && candidateSocket.user;
+        });
+        const receiverSocket = receiverSocketId
+            ? io.sockets.sockets.get(receiverSocketId)
+            : null;
+        if (!receiverSocket) {
             failCallRequest(callback, "This user is unavailable");
+            return;
+        }
+
+        const callerBlockedReceiver = (socket.user.blockedUsers || []).some(
+            (blockedId) => String(blockedId) === targetId
+        );
+        const receiverBlockedCaller = (receiverSocket.user.blockedUsers || []).some(
+            (blockedId) => String(blockedId) === userId
+        );
+        if (callerBlockedReceiver || receiverBlockedCaller) {
+            failCallRequest(callback, "Unable to call this user");
             return;
         }
 
         const callId = randomUUID();
         userActiveCallMap.set(userId, callId);
         userActiveCallMap.set(targetId, callId);
+        const startedAt = new Date();
+        const call = {
+            callId,
+            callerId: userId,
+            receiverId: targetId,
+            callerSocketId: socket.id,
+            receiverSocketId,
+            callType,
+            status: "ringing",
+            startedAt,
+            offer,
+            caller: {
+                _id: userId,
+                fullName: socket.user.fullName,
+                profilepic: socket.user.profilepic,
+            },
+        };
+        callSessions.set(callId, call);
+        queueCallEventUpdate(call, { status: "ringing" });
+        callTimers.set(callId, setTimeout(() => {
+            finishCall(callId, "timeout");
+        }, CALL_RING_TIMEOUT_MS));
 
-        try {
-            const [caller, receiver] = await Promise.all([
-                User.findById(userId).select("blockedUsers").maxTimeMS(5000).lean(),
-                User.findById(targetId).select("fullName profilepic blockedUsers").maxTimeMS(5000).lean(),
-            ]);
-
-            if (!caller || !receiver || !socket.connected || !getReceiverSocketIds(targetId).includes(receiverSocketId)) {
-                if (userActiveCallMap.get(userId) === callId) userActiveCallMap.delete(userId);
-                if (userActiveCallMap.get(targetId) === callId) userActiveCallMap.delete(targetId);
-                failCallRequest(callback, "This user is unavailable");
-                return;
-            }
-
-            const callerBlockedReceiver = (caller.blockedUsers || []).some(
-                (blockedId) => String(blockedId) === targetId
-            );
-            const receiverBlockedCaller = (receiver.blockedUsers || []).some(
-                (blockedId) => String(blockedId) === userId
-            );
-            if (callerBlockedReceiver || receiverBlockedCaller) {
-                userActiveCallMap.delete(userId);
-                userActiveCallMap.delete(targetId);
-                failCallRequest(callback, "Unable to call this user");
-                return;
-            }
-
-            const startedAt = new Date();
-            const callEvent = await CallEvent.create({
-                callId,
-                callerId: userId,
-                receiverId: targetId,
-                callType,
-                status: "ringing",
-                startedAt,
-            });
-            const call = {
-                callId,
-                callerId: userId,
-                receiverId: targetId,
-                callerSocketId: socket.id,
-                receiverSocketId,
-                callType,
-                status: "ringing",
-                startedAt,
-            };
-            callSessions.set(callId, call);
-            emitCallEvent(callEvent);
-            callTimers.set(callId, setTimeout(() => {
-                finishCall(callId, "timeout");
-            }, CALL_RING_TIMEOUT_MS));
-
-            io.to(receiverSocketId).emit("incomingCall", {
-                callId,
-                caller: {
-                    _id: userId,
-                    fullName: socket.user.fullName,
-                    profilepic: socket.user.profilepic,
-                },
-                callType,
-                offer,
-            });
-            callback?.({ success: true, callId });
-        } catch (error) {
-            if (userActiveCallMap.get(userId) === callId) userActiveCallMap.delete(userId);
-            if (userActiveCallMap.get(targetId) === callId) userActiveCallMap.delete(targetId);
-            console.error("Call setup error:", error);
-            failCallRequest(callback, "Could not start the call");
-        }
+        io.to(receiverSocketId).emit("incomingCall", {
+            callId,
+            caller: call.caller,
+            callType,
+            offer,
+        });
+        callback?.({ success: true, callId });
     });
 
-    socket.on("acceptCall", async ({ callId, answer } = {}, callback) => {
+    socket.on("acceptCall", ({ callId, answer } = {}, callback) => {
         const call = callSessions.get(callId);
         if (
             !call ||
@@ -267,32 +316,57 @@ io.on("connection", (socket) => {
         const answeredAt = new Date();
         clearTimeout(callTimers.get(callId));
         callTimers.delete(callId);
-        try {
-            const callEvent = await CallEvent.findOneAndUpdate(
-                { callId, status: "ringing" },
-                { $set: { status: "active", answeredAt } },
-                { new: true }
-            ).maxTimeMS(5000);
-            if (!callEvent) {
-                finishCall(callId, "failed");
-                failCallRequest(callback, "This call can no longer be accepted");
-                return;
-            }
-            if (callSessions.get(callId) !== call || call.status !== "ringing") {
-                failCallRequest(callback, "This call can no longer be accepted");
-                return;
-            }
-
-            call.status = "active";
-            call.answeredAt = answeredAt;
-            emitCallEvent(callEvent);
+        call.status = "active";
+        call.answeredAt = answeredAt;
+        queueCallEventUpdate(call, { status: "active", answeredAt });
+        if (call.callerSocketId) {
             io.to(call.callerSocketId).emit("callAccepted", { callId, answer });
-            callback?.({ success: true });
-        } catch (error) {
-            console.error("Could not update call event:", error);
-            finishCall(callId, "failed");
-            failCallRequest(callback, "Could not accept the call");
         }
+        callback?.({ success: true });
+    });
+
+    socket.on("renegotiateCall", ({ callId, description } = {}, callback) => {
+        const call = callSessions.get(callId);
+        const isCallerOffer = call?.callerId === userId &&
+            call.callerSocketId === socket.id &&
+            description?.type === "offer";
+        const isReceiverAnswer = call?.receiverId === userId &&
+            call.receiverSocketId === socket.id &&
+            description?.type === "answer";
+        if (
+            !call ||
+            call.status !== "active" ||
+            (!isCallerOffer && !isReceiverAnswer) ||
+            typeof description.sdp !== "string" ||
+            description.sdp.length > 128_000
+        ) {
+            failCallRequest(callback, "This call can no longer be renegotiated");
+            return;
+        }
+
+        const recipientSocketId = isCallerOffer ? call.receiverSocketId : call.callerSocketId;
+        if (!recipientSocketId) {
+            failCallRequest(callback, "The other user is reconnecting");
+            return;
+        }
+        io.to(recipientSocketId).emit("renegotiateCall", { callId, description });
+        callback?.({ success: true });
+    });
+
+    socket.on("requestIceRestart", ({ callId } = {}, callback) => {
+        const call = callSessions.get(callId);
+        if (
+            !call ||
+            call.status !== "active" ||
+            call.receiverId !== userId ||
+            call.receiverSocketId !== socket.id ||
+            !call.callerSocketId
+        ) {
+            failCallRequest(callback, "The caller cannot restart this connection right now");
+            return;
+        }
+        io.to(call.callerSocketId).emit("iceRestartRequested", { callId });
+        callback?.({ success: true });
     });
 
     socket.on("rejectCall", ({ callId } = {}, callback) => {
@@ -327,7 +401,7 @@ io.on("connection", (socket) => {
         if (!senderIsCaller && !senderIsReceiver) return;
 
         const recipientSocketId = senderIsCaller ? call.receiverSocketId : call.callerSocketId;
-        io.to(recipientSocketId).emit("iceCandidate", { callId, candidate });
+        if (recipientSocketId) io.to(recipientSocketId).emit("iceCandidate", { callId, candidate });
     });
 
     socket.on("endCall", ({ callId } = {}, callback) => {
@@ -637,11 +711,32 @@ io.on("connection", (socket) => {
 
         const activeCallId = userActiveCallMap.get(userId);
         const activeCall = callSessions.get(activeCallId);
-        if (
-            activeCall &&
-            (activeCall.callerSocketId === socket.id || activeCall.receiverSocketId === socket.id)
-        ) {
-            finishCall(activeCallId, "disconnected");
+        if (activeCall && activeCall.callerSocketId === socket.id) {
+            activeCall.callerSocketId = null;
+            const timerKey = `${activeCallId}:${userId}`;
+            clearTimeout(callDisconnectTimers.get(timerKey));
+            const peerSocketId = activeCall.receiverSocketId;
+            if (peerSocketId) io.to(peerSocketId).emit("callPeerDisconnected", { callId: activeCallId });
+            callDisconnectTimers.set(timerKey, setTimeout(() => {
+                if (
+                    callSessions.get(activeCallId) === activeCall &&
+                    activeCall.callerSocketId === null
+                ) finishCall(activeCallId, "disconnected");
+                callDisconnectTimers.delete(timerKey);
+            }, CALL_RECONNECT_GRACE_MS));
+        } else if (activeCall && activeCall.receiverSocketId === socket.id) {
+            activeCall.receiverSocketId = null;
+            const timerKey = `${activeCallId}:${userId}`;
+            clearTimeout(callDisconnectTimers.get(timerKey));
+            const peerSocketId = activeCall.callerSocketId;
+            if (peerSocketId) io.to(peerSocketId).emit("callPeerDisconnected", { callId: activeCallId });
+            callDisconnectTimers.set(timerKey, setTimeout(() => {
+                if (
+                    callSessions.get(activeCallId) === activeCall &&
+                    activeCall.receiverSocketId === null
+                ) finishCall(activeCallId, "disconnected");
+                callDisconnectTimers.delete(timerKey);
+            }, CALL_RECONNECT_GRACE_MS));
         }
 
         const userSockets = userSocketMap.get(userId);

@@ -1,4 +1,5 @@
 import User from "../models/User.js";
+import { syncSocketUserBlockedUsers } from "../lib/socket.js";
 import { generateToken } from "../lib/utils.js";
 import cloudinary from "../lib/cloudinary.js";
 
@@ -352,11 +353,13 @@ export const blockUser = async (req, res) => {
                 (id) => id.toString() !== targetId
             );
             await me.save();
+            syncSocketUserBlockedUsers(myId, me.blockedUsers);
             return res.status(200).json({ message: "User unblocked", blocked: false });
         } else {
             // Block
             me.blockedUsers.push(targetId);
             await me.save();
+            syncSocketUserBlockedUsers(myId, me.blockedUsers);
             return res.status(200).json({ message: "User blocked", blocked: true });
         }
     } catch (error) {

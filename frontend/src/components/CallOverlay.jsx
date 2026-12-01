@@ -4,6 +4,8 @@ import {
   MicOff,
   Phone,
   PhoneOff,
+  Volume2,
+  VolumeX,
   Video,
   VideoOff,
 } from 'lucide-react'
@@ -36,6 +38,9 @@ const CallOverlay = () => {
   const remoteAudioRef = useRef(null)
   const [now, setNow] = useState(0)
   const [playbackBlocked, setPlaybackBlocked] = useState(false)
+  const [speakerSetting, setSpeakerSetting] = useState({ callId: null, muted: false })
+  const speakerKey = call?.callId || call?.sessionId
+  const speakerMuted = speakerSetting.callId === speakerKey && speakerSetting.muted
   const [isDocumentFocused, setIsDocumentFocused] = useState(
     () => document.visibilityState === 'visible' && document.hasFocus()
   )
@@ -148,9 +153,11 @@ const CallOverlay = () => {
   useEffect(() => {
     if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = remoteStream
+      remoteVideoRef.current.muted = speakerMuted
     }
     if (remoteAudioRef.current) {
       remoteAudioRef.current.srcObject = remoteStream
+      remoteAudioRef.current.muted = speakerMuted
     }
     const mediaElement = call?.callType === 'video' ? remoteVideoRef.current : remoteAudioRef.current
     if (remoteStream && mediaElement) {
@@ -158,7 +165,7 @@ const CallOverlay = () => {
         .then(() => setPlaybackBlocked(false))
         .catch(() => setPlaybackBlocked(true))
     }
-  }, [call?.callType, remoteStream])
+  }, [call?.callType, remoteStream, speakerMuted])
 
   if (!call) return null
 
@@ -166,15 +173,14 @@ const CallOverlay = () => {
   const isVideo = call.callType === 'video'
   const hasRemoteVideo = Boolean(remoteStream?.getVideoTracks().some((track) => track.readyState === 'live'))
   const duration = call.connectedAt ? formatDuration(Math.max(0, now - call.connectedAt)) : null
-  const statusText = call.phase === 'requesting'
-    ? 'Waiting for media permission...'
-    : call.phase === 'connected'
-      ? duration
-      : isIncoming && call.phase === 'ringing'
-        ? `Incoming ${isVideo ? 'video' : 'voice'} call`
-        : call.phase === 'calling' || (!isIncoming && call.phase === 'ringing')
-          ? 'Calling...'
-          : 'Connecting...'
+  let statusText = 'Calling...'
+  if (call.phase === 'requesting') statusText = 'Waiting for media permission...'
+  else if (call.phase === 'connected') statusText = duration
+  else if (call.phase === 'reconnecting') statusText = 'Reconnecting...'
+  else if (call.phase === 'connecting') statusText = 'Connecting...'
+  else if (isIncoming && call.phase === 'ringing') {
+    statusText = `Incoming ${isVideo ? 'video' : 'voice'} call...`
+  } else if (call.phase === 'ringing') statusText = 'Ringing...'
 
   return (
     <div className={`hama-call-overlay ${isVideo ? 'hama-call-overlay--video' : ''} ${isIncoming && call.phase === 'ringing' ? 'hama-call-overlay--incoming' : ''}`} role="dialog" aria-modal="true" aria-label={`${isVideo ? 'Video' : 'Voice'} call with ${call.peer?.fullName || 'contact'}`}>
@@ -256,6 +262,15 @@ const CallOverlay = () => {
             </>
           ) : (
             <>
+              <button
+                type="button"
+                className={`hama-call-control ${speakerMuted ? 'is-off' : ''}`}
+                onClick={() => setSpeakerSetting({ callId: speakerKey, muted: !speakerMuted })}
+                aria-label={speakerMuted ? 'Turn speaker on' : 'Turn speaker off'}
+                title={speakerMuted ? 'Turn speaker on' : 'Turn speaker off'}
+              >
+                {speakerMuted ? <VolumeX size={20} /> : <Volume2 size={20} />}
+              </button>
               {localStream && (
                 <button
                   type="button"
