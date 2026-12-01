@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { ChevronRight, Crown, LogOut, Search, Settings, SquarePen } from 'lucide-react'
 import { useChatStore } from '../store/useChatStore'
 import { useAuthStore } from '../store/useAuthStore'
@@ -21,11 +22,15 @@ const Chatpage = () => {
   const {
     ActiveTab,
     selectedUser,
+    chats,
     setActiveTab,
+    setSelectedUser,
     showReceiverProfile,
     setShowReceiverProfile,
   } = useChatStore()
   const { logout, socket } = useAuthStore()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const conversationId = searchParams.get('conversation')
   const { isMobile, isTablet } = useWindowSize()
   const [searchQuery, setSearchQuery] = useState('')
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
@@ -55,6 +60,20 @@ const Chatpage = () => {
     void loadStatuses()
     return subscribeToStatusEvents()
   }, [socket, loadStatuses, subscribeToStatusEvents])
+
+  useEffect(() => {
+    if (!conversationId) return
+    const conversation = chats.find((chat) => String(chat._id) === conversationId)
+    if (!conversation) return
+
+    setActiveTab('chats')
+    setSelectedUser(conversation)
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      next.delete('conversation')
+      return next
+    }, { replace: true })
+  }, [chats, conversationId, setActiveTab, setSearchParams, setSelectedUser])
 
   useEffect(() => {
     if (isMobile || isTablet) return

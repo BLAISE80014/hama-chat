@@ -51,6 +51,7 @@ export const signup = async (req, res) => {
             profilePrivacy: newUser.profilePrivacy,
             lastSeenAt: newUser.lastSeenAt,
             createdAt: newUser.createdAt,
+            notificationSettings: newUser.notificationSettings,
         });
 
     } catch (error) {
@@ -82,6 +83,7 @@ export const login = async (req, res) => {
             profilePrivacy: user.profilePrivacy,
             lastSeenAt: user.lastSeenAt,
             createdAt: user.createdAt,
+            notificationSettings: user.notificationSettings,
         })
 
     } catch (error) {

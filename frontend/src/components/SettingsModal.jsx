@@ -4,6 +4,7 @@ import {
     Briefcase,
     CalendarDays,
     Camera,
+    Bell,
     Eye,
     EyeOff,
     Globe2,
@@ -16,10 +17,13 @@ import {
     Save,
     ShieldCheck,
     UserRound,
+    Volume2,
     X,
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import toast from 'react-hot-toast';
+import { disableWebPush, enableWebPush } from '../lib/desktopNotifications';
+import { playMessageNotificationSound } from '../lib/notificationSounds';
 
 const initialDetails = (user) => ({
     fullName: user?.fullName || '',
@@ -36,6 +40,15 @@ const defaultProfilePrivacy = {
     phoneNumber: 'contacts',
     email: 'nobody',
     lastSeen: 'contacts',
+};
+
+const defaultNotificationSettings = {
+    desktopNotifications: false,
+    messageSounds: true,
+    callSounds: true,
+    voiceCallNotifications: true,
+    videoCallNotifications: true,
+    muteAllNotifications: false,
 };
 
 const profilePrivacyFrom = (user) => ({
@@ -59,6 +72,7 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
         updateUserDetails,
         changePassword,
         isUpdatingProfile,
+        updateNotificationSettings,
         logout,
     } = useAuthStore();
     const [section, setSection] = useState(initialSection);
@@ -71,6 +85,10 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
     const fileInputRef = useRef(null);
     const isOnline = onlineUsers.some((id) => String(id) === String(authUser?._id));
     const memberSince = formatMemberSince(authUser?.createdAt);
+    const notificationSettings = {
+        ...defaultNotificationSettings,
+        ...(authUser?.notificationSettings || {}),
+    };
 
     if (!isOpen) return null;
 
@@ -137,6 +155,57 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
         if (success) setSection('profile');
     };
 
+    const handleNotificationToggle = async (field, value) => {
+        if (field === 'desktopNotifications' && value) {
+            if (!('Notification' in window)) {
+                toast.error('Desktop notifications are not supported by this browser');
+                return;
+            }
+            let permission;
+            try {
+                permission = Notification.permission === 'default'
+                    ? await Notification.requestPermission()
+                    : Notification.permission;
+            } catch (error) {
+                console.error('Could not request desktop notification permission:', error);
+                toast.error('Could not request notification permission from this browser');
+                return;
+            }
+            if (permission !== 'granted') {
+                toast.error('Allow notifications in your browser settings to enable desktop alerts');
+                return;
+            }
+        }
+
+        const saved = await updateNotificationSettings({ [field]: value });
+        if (!saved) return;
+
+        if (field === 'desktopNotifications' && value) {
+            try {
+                const pushEnabled = await enableWebPush();
+                if (!pushEnabled) {
+                    toast('Desktop alerts work while IsanoChat is open. Background push needs server VAPID keys.', {
+                        icon: 'ℹ️',
+                        duration: 5000,
+                    });
+                }
+            } catch (error) {
+                console.error('Could not enable background notifications:', error);
+                toast('Desktop alerts are enabled for open sessions; background push could not be configured.', {
+                    icon: 'ℹ️',
+                    duration: 5000,
+                });
+            }
+        } else if (field === 'desktopNotifications') {
+            try {
+                await disableWebPush();
+            } catch (error) {
+                console.error('Could not disable background notifications:', error);
+                toast.error('Saved the preference, but this device could not be unsubscribed from push');
+            }
+        }
+    };
+
     const currentImage = selectedImg || authUser?.profilepic || '/avatar.jpg';
 
     return (
@@ -157,6 +226,8 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
                                 ? 'Edit profile'
                                 : section === 'privacy'
                                     ? 'Privacy settings'
+                                    : section === 'notifications'
+                                        ? 'Notification settings'
                                     : 'Account settings'}
                         </h2>
                     </div>
@@ -230,6 +301,10 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
                                 <button type="button" className="hama-account-secondary hama-account-privacy-action" onClick={beginPrivacySettings}>
                                     <Eye size={17} />
                                     Privacy settings
+                                </button>
+                                <button type="button" className="hama-account-secondary hama-account-privacy-action" onClick={() => setSection('notifications')}>
+                                    <Bell size={17} />
+                                    Notifications
                                 </button>
                             </div>
 
@@ -366,6 +441,70 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
                         </form>
                     )}
 
+                    {section === 'notifications' && (
+                        <div className="hama-account-notifications">
+                            <div className="hama-account-security-intro">
+                                <span><Bell size={22} /></span>
+                                <div>
+                                    <h3>Stay in the conversation</h3>
+                                    <p>Choose which alerts IsanoChat can send to this account.</p>
+                                </div>
+                            </div>
+                            <NotificationToggle
+                                label="Desktop notifications"
+                                description="Show message and call alerts outside the active conversation."
+                                checked={notificationSettings.desktopNotifications}
+                                onChange={(value) => handleNotificationToggle('desktopNotifications', value)}
+                            />
+                            <NotificationToggle
+                                label="Message sounds"
+                                description="Play a short sound for messages outside the open conversation."
+                                checked={notificationSettings.messageSounds}
+                                onChange={(value) => handleNotificationToggle('messageSounds', value)}
+                            />
+                            <NotificationToggle
+                                label="Incoming call sounds"
+                                description="Ring until the call is answered, declined, or ends."
+                                checked={notificationSettings.callSounds}
+                                onChange={(value) => handleNotificationToggle('callSounds', value)}
+                            />
+                            <NotificationToggle
+                                label="Voice call alerts"
+                                description="Show desktop alerts for incoming voice calls."
+                                checked={notificationSettings.voiceCallNotifications}
+                                onChange={(value) => handleNotificationToggle('voiceCallNotifications', value)}
+                            />
+                            <NotificationToggle
+                                label="Video call alerts"
+                                description="Show desktop alerts for incoming video calls."
+                                checked={notificationSettings.videoCallNotifications}
+                                onChange={(value) => handleNotificationToggle('videoCallNotifications', value)}
+                            />
+                            <NotificationToggle
+                                label="Mute all notifications"
+                                description="Temporarily silence desktop alerts and notification sounds."
+                                checked={notificationSettings.muteAllNotifications}
+                                onChange={(value) => handleNotificationToggle('muteAllNotifications', value)}
+                            />
+                            <div className="hama-account-notification-actions">
+                                <button type="button" className="hama-account-secondary" onClick={playMessageNotificationSound}>
+                                    <Volume2 size={16} />
+                                    Preview sound
+                                </button>
+                                <button type="button" className="hama-account-secondary" onClick={() => setSection('profile')}>
+                                    Back to profile
+                                </button>
+                            </div>
+                            {notificationSettings.desktopNotifications &&
+                                typeof Notification !== 'undefined' &&
+                                Notification.permission !== 'granted' && (
+                                <p className="hama-account-notification-note">
+                                    Browser permission is currently {Notification.permission}. Change it in your browser's site settings.
+                                </p>
+                            )}
+                        </div>
+                    )}
+
                     {section === 'security' && (
                         <div className="hama-account-security">
                             <button type="button" className="hama-account-back" onClick={() => setSection('profile')}>
@@ -479,6 +618,21 @@ const PasswordField = ({ label, value, visible, onChange, onToggle, minLength })
                 {visible ? <EyeOff size={17} /> : <Eye size={17} />}
             </button>
         </div>
+    </label>
+);
+
+const NotificationToggle = ({ label, description, checked, onChange }) => (
+    <label className="hama-account-notification-toggle">
+        <span>
+            <strong>{label}</strong>
+            <small>{description}</small>
+        </span>
+        <input
+            type="checkbox"
+            checked={checked}
+            onChange={(event) => onChange(event.target.checked)}
+            aria-label={label}
+        />
     </label>
 );
 

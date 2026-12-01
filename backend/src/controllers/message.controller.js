@@ -7,6 +7,7 @@ import { getReceiverSocketIds, io } from "../lib/socket.js";
 import { uploadMessageMedia } from "../lib/mediaUpload.js";
 import { canViewStatus } from "../lib/statusVisibility.js";
 import { canUnsendMessage, MESSAGE_UNSEND_WINDOW_MS } from "../lib/messageActionPolicy.js";
+import { sendPushToUser } from "../lib/webPush.js";
 
 const isValidObjectId = (id) => /^[a-f\d]{24}$/i.test(String(id || ""));
 
@@ -294,12 +295,34 @@ export const sendMessage = async (req, res) => {
                 populate: { path: "Sender", select: "fullName" },
             })
             .lean();
+        const senderProfilePrivacy = req.user.profilePrivacy || {};
+        const notificationSenderProfilepic = senderProfilePrivacy.profilePhoto === "nobody"
+            ? ""
+            : req.user.profilepic;
         new Set([
             ...getReceiverSocketIds(Reciever),
             ...getReceiverSocketIds(Sender),
         ]).forEach((socketId) => {
-            io.to(socketId).emit("newMessage", populatedMessage);
+            io.to(socketId).emit("newMessage", {
+                ...populatedMessage,
+                senderName: req.user.fullName,
+                senderProfilepic: notificationSenderProfilepic,
+            });
         });
+        if (!getReceiverSocketIds(Reciever).length) {
+            void sendPushToUser(Reciever, {
+                type: "message",
+                title: req.user.fullName,
+                body: String(populatedMessage.text || populatedMessage.mediaName || "Sent you a message").slice(0, 180),
+                icon: notificationSenderProfilepic || "/favicon.svg",
+                tag: `message-${populatedMessage._id}`,
+                timestamp: populatedMessage.createdAt || new Date(),
+                data: {
+                    conversationId: String(Sender),
+                    url: `/?conversation=${encodeURIComponent(String(Sender))}`,
+                },
+            }).catch((error) => console.error("Could not send message push notification:", error));
+        }
         await sendUnreadCount(Reciever, Sender);
 
         res.status(201).json(populatedMessage)

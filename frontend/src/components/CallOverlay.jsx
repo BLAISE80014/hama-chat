@@ -9,6 +9,8 @@ import {
 } from 'lucide-react'
 import { useCallStore } from '../store/useCallStore'
 import { useAuthStore } from '../store/useAuthStore'
+import { dismissDesktopNotification, showDesktopNotification } from '../lib/desktopNotifications'
+import { startCallRingtone, stopCallRingtone } from '../lib/notificationSounds'
 
 const formatDuration = (milliseconds) => {
   const totalSeconds = Math.floor(milliseconds / 1000)
@@ -35,11 +37,84 @@ const CallOverlay = () => {
   const [now, setNow] = useState(0)
   const [playbackBlocked, setPlaybackBlocked] = useState(false)
   const authSocket = useAuthStore((state) => state.socket)
+  const notificationSettings = useAuthStore((state) => state.authUser?.notificationSettings)
 
   useEffect(() => {
     if (!authSocket) return undefined
     return startCallSignaling(authSocket)
   }, [authSocket, startCallSignaling])
+
+  useEffect(() => {
+    if (!call || call.direction !== 'incoming' || call.phase !== 'ringing') return undefined
+
+    const preferences = {
+      callSounds: true,
+      desktopNotifications: false,
+      muteAllNotifications: false,
+      videoCallNotifications: true,
+      voiceCallNotifications: true,
+      ...notificationSettings,
+    }
+    if (preferences.callSounds && !preferences.muteAllNotifications) {
+      startCallRingtone(call.callType)
+    }
+
+    const notificationsEnabled = call.callType === 'video'
+      ? preferences.videoCallNotifications
+      : preferences.voiceCallNotifications
+    const isAppFocused = document.visibilityState === 'visible' && document.hasFocus()
+    if (
+      preferences.desktopNotifications &&
+      notificationsEnabled &&
+      !preferences.muteAllNotifications &&
+      !isAppFocused
+    ) {
+      void showDesktopNotification({
+        title: call.peer?.fullName || 'Incoming call',
+        body: `Incoming ${call.callType === 'video' ? 'video' : 'voice'} call...`,
+        icon: call.peer?.profilepic || '/avatar.jpg',
+        tag: `call-${call.callId}`,
+        data: {
+          type: 'call',
+          callId: call.callId,
+          callType: call.callType,
+          url: '/',
+        },
+        actions: [
+          { action: 'accept-call', title: 'Accept' },
+          { action: 'decline-call', title: 'Decline' },
+        ],
+      }).catch((error) => {
+        console.error('Could not display the incoming call notification:', error)
+      })
+    }
+
+    return () => {
+      stopCallRingtone()
+      void dismissDesktopNotification(`call-${call.callId}`).catch((error) => {
+        console.error('Could not dismiss the incoming call notification:', error)
+      })
+    }
+  }, [call, notificationSettings])
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return undefined
+    const handleNotificationAction = (event) => {
+      const { type, callId, action } = event.data || {}
+      const activeCall = useCallStore.getState().call
+      if (
+        type !== 'call-notification-action' ||
+        activeCall?.callId !== callId ||
+        activeCall.direction !== 'incoming' ||
+        activeCall.phase !== 'ringing'
+      ) return
+
+      if (action === 'accept-call') void useCallStore.getState().acceptCall()
+      if (action === 'decline-call') useCallStore.getState().rejectCall()
+    }
+    navigator.serviceWorker.addEventListener('message', handleNotificationAction)
+    return () => navigator.serviceWorker.removeEventListener('message', handleNotificationAction)
+  }, [])
 
   useEffect(() => {
     if (!call?.connectedAt) return undefined
@@ -85,7 +160,7 @@ const CallOverlay = () => {
           : 'Connecting...'
 
   return (
-    <div className={`hama-call-overlay ${isVideo ? 'hama-call-overlay--video' : ''}`} role="dialog" aria-modal="true" aria-label={`${isVideo ? 'Video' : 'Voice'} call with ${call.peer?.fullName || 'contact'}`}>
+    <div className={`hama-call-overlay ${isVideo ? 'hama-call-overlay--video' : ''} ${isIncoming && call.phase === 'ringing' ? 'hama-call-overlay--incoming' : ''}`} role="dialog" aria-modal="true" aria-label={`${isVideo ? 'Video' : 'Voice'} call with ${call.peer?.fullName || 'contact'}`}>
       <section className="hama-call-card">
         {isVideo && (
           <div className="hama-call-stage">
@@ -93,7 +168,10 @@ const CallOverlay = () => {
               <video ref={remoteVideoRef} className="hama-call-remote-video" autoPlay playsInline />
             ) : (
               <div className="hama-call-video-placeholder">
-                <img src={call.peer?.profilepic || '/avatar.jpg'} alt="" />
+                <div className={`hama-call-avatar-wrap ${isIncoming && call.phase === 'ringing' ? 'is-ringing' : ''}`}>
+                  <span aria-hidden="true" />
+                  <img src={call.peer?.profilepic || '/avatar.jpg'} alt="" />
+                </div>
                 <span>{call.peer?.fullName}</span>
               </div>
             )}
@@ -108,7 +186,10 @@ const CallOverlay = () => {
 
         <div className="hama-call-person">
           {!isVideo && (
-            <img src={call.peer?.profilepic || '/avatar.jpg'} alt="" />
+            <div className={`hama-call-avatar-wrap ${isIncoming && call.phase === 'ringing' ? 'is-ringing' : ''}`}>
+              <span aria-hidden="true" />
+              <img src={call.peer?.profilepic || '/avatar.jpg'} alt="" />
+            </div>
           )}
           <div>
             <h2>{call.peer?.fullName || 'ISANO CHAT contact'}</h2>

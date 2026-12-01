@@ -7,10 +7,19 @@ import { useAuthStore } from './store/useAuthStore'
 import PageLoader from './loader/PageLoader'
 import { Toaster } from 'react-hot-toast'
 import { useChatStore } from './store/useChatStore'
+import { registerNotificationServiceWorker } from './lib/desktopNotifications'
 
 const App = () => {
   const { checkAuth, authUser, isCheckingAuth ,socket  } = useAuthStore()
   const { unsubscribeFromMessages, subscribeToMessages } = useChatStore()
+
+  useEffect(() => {
+    if (!authUser || !('serviceWorker' in navigator)) return undefined
+    registerNotificationServiceWorker().catch((error) => {
+      console.error('Could not register the notification service worker:', error)
+    })
+    return undefined
+  }, [authUser])
 
   useEffect(() => {
     if (!socket) return;

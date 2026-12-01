@@ -88,6 +88,14 @@ const userSchema = new mongoose.Schema({
         type: [mongoose.Schema.Types.ObjectId],
         ref: "User",
         default: [],
+    },
+    notificationSettings: {
+        desktopNotifications: { type: Boolean, default: false },
+        messageSounds: { type: Boolean, default: true },
+        callSounds: { type: Boolean, default: true },
+        voiceCallNotifications: { type: Boolean, default: true },
+        videoCallNotifications: { type: Boolean, default: true },
+        muteAllNotifications: { type: Boolean, default: false },
     }
 }, { timestamps: true });
 

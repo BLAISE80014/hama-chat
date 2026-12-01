@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { axiosInstance } from '../lib/axios'
 import { toast } from "react-hot-toast"
 import { io } from "socket.io-client";
+import { disableWebPush } from "../lib/desktopNotifications";
 
 // const BASE_URL = import.meta.env.MODE === 'development' ? 'http://localhost:5000' : '/'
 const BASE_URL = new URL(
@@ -71,6 +72,11 @@ export const useAuthStore = create((set, get) => ({
 
     logout: async () => {
         try {
+            try {
+                await disableWebPush();
+            } catch (error) {
+                console.error("Could not remove this device's push subscription:", error);
+            }
             await axiosInstance.post('/auth/logout');
             set({ authUser: null })
             toast.success("Logged Out Successfully")
@@ -110,6 +116,20 @@ export const useAuthStore = create((set, get) => ({
             return false;
         } finally {
             set({ isUpdatingProfile: false });
+        }
+    },
+    updateNotificationSettings: async (preferences) => {
+        try {
+            const res = await axiosInstance.put('/notifications/preferences', { preferences });
+            set((state) => ({
+                authUser: state.authUser
+                    ? { ...state.authUser, notificationSettings: res.data.notificationSettings }
+                    : state.authUser,
+            }));
+            return true;
+        } catch (error) {
+            toast.error(error.response?.data?.message || "Could not update notification settings");
+            return false;
         }
     },
     getSecurityQuestion: async (email) => {

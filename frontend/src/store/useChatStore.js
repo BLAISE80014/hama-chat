@@ -3,6 +3,8 @@ import { axiosInstance } from "../lib/axios";
 import toast from "react-hot-toast";
 import { useAuthStore } from "./useAuthStore";
 import { canUnsendMessage, isMessageOwnedBy } from "../lib/messageOwnership";
+import { notifyIncomingMessage } from "../lib/desktopNotifications";
+import { playMessageNotificationSound } from "../lib/notificationSounds";
 
 let messagesRequestId = 0;
 let callEventsRequestId = 0;
@@ -469,6 +471,23 @@ export const useChatStore = create((set, get) => ({
             const selectedUserId = String(get().selectedUser?._id);
             const isSelectedConversation = peerId === selectedUserId;
             const hasChat = get().chats.some((chat) => String(chat._id) === peerId);
+            const notificationSettings = authUser.notificationSettings || {};
+            const isViewingConversation = isSelectedConversation &&
+                document.visibilityState === "visible" &&
+                document.hasFocus();
+
+            if (
+                isIncoming &&
+                !isViewingConversation &&
+                !notificationSettings.muteAllNotifications
+            ) {
+                if (notificationSettings.desktopNotifications) {
+                    void notifyIncomingMessage(newMessage).catch((error) => {
+                        console.error("Could not display a desktop message notification:", error);
+                    });
+                }
+                if (notificationSettings.messageSounds) playMessageNotificationSound();
+            }
 
             set((state) => {
                 const chats = state.chats.filter((chat) => String(chat._id) !== peerId);

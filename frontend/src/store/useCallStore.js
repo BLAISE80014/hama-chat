@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { toast } from 'react-hot-toast'
 import { useAuthStore } from './useAuthStore'
+import { stopCallRingtone } from '../lib/notificationSounds'
+import { dismissDesktopNotification } from '../lib/desktopNotifications'
 
 const peerConfiguration = {
   iceServers: [
@@ -109,7 +111,14 @@ const closeMedia = () => {
 }
 
 const clearCall = (set) => {
+  const callId = useCallStore.getState().call?.callId
   callEpoch += 1
+  stopCallRingtone()
+  if (callId) {
+    void dismissDesktopNotification(`call-${callId}`).catch((error) => {
+      console.error('Could not dismiss the incoming call notification:', error)
+    })
+  }
   closeMedia()
   set({
     call: null,
@@ -235,7 +244,12 @@ export const useCallStore = create((set, get) => ({
 
       signalingHandlers = {
         incomingCall: (data) => {
-          if (!data?.callId || !data?.caller?._id || !data?.offer?.sdp) return
+          if (
+            !data?.callId ||
+            !data?.caller?._id ||
+            !data?.offer?.sdp ||
+            !['audio', 'video'].includes(data.callType)
+          ) return
           if (get().call) {
             socket.emit('rejectCall', { callId: data.callId })
             return
