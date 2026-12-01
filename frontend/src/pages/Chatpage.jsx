@@ -17,6 +17,7 @@ import MediaLibrary from '../components/MediaLibrary'
 import StatusPage from '../components/StatusPage'
 import StatusViewer from '../components/StatusViewer'
 import { useStatusStore } from '../store/useStatusStore'
+import { clearFocusedConversation, updateFocusedConversation } from '../lib/activeConversation'
 
 const Chatpage = () => {
   const {
@@ -31,6 +32,7 @@ const Chatpage = () => {
   const { logout, socket } = useAuthStore()
   const [searchParams, setSearchParams] = useSearchParams()
   const conversationId = searchParams.get('conversation')
+  const selectedConversationId = selectedUser?._id ? String(selectedUser._id) : null
   const { isMobile, isTablet } = useWindowSize()
   const [searchQuery, setSearchQuery] = useState('')
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
@@ -74,6 +76,28 @@ const Chatpage = () => {
       return next
     }, { replace: true })
   }, [chats, conversationId, setActiveTab, setSearchParams, setSelectedUser])
+
+  useEffect(() => {
+    const updateActiveConversation = () => updateFocusedConversation(selectedConversationId)
+    const clearActiveConversation = () => clearFocusedConversation()
+    updateActiveConversation()
+    const heartbeat = selectedConversationId
+      ? window.setInterval(updateActiveConversation, 2000)
+      : null
+    window.addEventListener('focus', updateActiveConversation)
+    window.addEventListener('blur', updateActiveConversation)
+    window.addEventListener('pagehide', clearActiveConversation)
+    document.addEventListener('visibilitychange', updateActiveConversation)
+
+    return () => {
+      if (heartbeat) window.clearInterval(heartbeat)
+      clearActiveConversation()
+      window.removeEventListener('focus', updateActiveConversation)
+      window.removeEventListener('blur', updateActiveConversation)
+      window.removeEventListener('pagehide', clearActiveConversation)
+      document.removeEventListener('visibilitychange', updateActiveConversation)
+    }
+  }, [selectedConversationId])
 
   useEffect(() => {
     if (isMobile || isTablet) return

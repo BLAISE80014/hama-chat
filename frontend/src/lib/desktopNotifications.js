@@ -1,6 +1,22 @@
 import { axiosInstance } from './axios'
 
 const notifiedMessageIds = new Set()
+const fallbackNotifications = new Map()
+
+export const claimMessageNotification = (messageId) => {
+    const now = Date.now()
+    try {
+        const previous = JSON.parse(localStorage.getItem('isano:last-notified-message') || 'null')
+        if (previous?.id === String(messageId) && now - previous.time < 60_000) return false
+        localStorage.setItem('isano:last-notified-message', JSON.stringify({
+            id: String(messageId),
+            time: now,
+        }))
+    } catch (error) {
+        console.warn('Could not coordinate message notifications between tabs:', error)
+    }
+    return true
+}
 
 const urlBase64ToUint8Array = (value) => {
     const padding = '='.repeat((4 - (value.length % 4)) % 4)
@@ -71,6 +87,10 @@ export const showDesktopNotification = async ({
     }
 
     const notification = new Notification(title, options)
+    if (tag) fallbackNotifications.set(tag, notification)
+    notification.onclose = () => {
+        if (tag) fallbackNotifications.delete(tag)
+    }
     notification.onclick = () => {
         window.focus()
         window.location.assign(options.data.url)
@@ -79,6 +99,8 @@ export const showDesktopNotification = async ({
 }
 
 export const dismissDesktopNotification = async (tag) => {
+    fallbackNotifications.get(tag)?.close()
+    fallbackNotifications.delete(tag)
     const registration = await navigator.serviceWorker?.getRegistration()
     const notifications = await registration?.getNotifications({ tag })
     notifications?.forEach((notification) => notification.close())

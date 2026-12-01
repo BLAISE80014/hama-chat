@@ -36,6 +36,9 @@ const CallOverlay = () => {
   const remoteAudioRef = useRef(null)
   const [now, setNow] = useState(0)
   const [playbackBlocked, setPlaybackBlocked] = useState(false)
+  const [isDocumentFocused, setIsDocumentFocused] = useState(
+    () => document.visibilityState === 'visible' && document.hasFocus()
+  )
   const authSocket = useAuthStore((state) => state.socket)
   const notificationSettings = useAuthStore((state) => state.authUser?.notificationSettings)
 
@@ -43,6 +46,20 @@ const CallOverlay = () => {
     if (!authSocket) return undefined
     return startCallSignaling(authSocket)
   }, [authSocket, startCallSignaling])
+
+  useEffect(() => {
+    const updateFocus = () => {
+      setIsDocumentFocused(document.visibilityState === 'visible' && document.hasFocus())
+    }
+    window.addEventListener('focus', updateFocus)
+    window.addEventListener('blur', updateFocus)
+    document.addEventListener('visibilitychange', updateFocus)
+    return () => {
+      window.removeEventListener('focus', updateFocus)
+      window.removeEventListener('blur', updateFocus)
+      document.removeEventListener('visibilitychange', updateFocus)
+    }
+  }, [])
 
   useEffect(() => {
     if (!call || call.direction !== 'incoming' || call.phase !== 'ringing') return undefined
@@ -62,12 +79,11 @@ const CallOverlay = () => {
     const notificationsEnabled = call.callType === 'video'
       ? preferences.videoCallNotifications
       : preferences.voiceCallNotifications
-    const isAppFocused = document.visibilityState === 'visible' && document.hasFocus()
     if (
       preferences.desktopNotifications &&
       notificationsEnabled &&
       !preferences.muteAllNotifications &&
-      !isAppFocused
+      !isDocumentFocused
     ) {
       void showDesktopNotification({
         title: call.peer?.fullName || 'Incoming call',
@@ -95,7 +111,7 @@ const CallOverlay = () => {
         console.error('Could not dismiss the incoming call notification:', error)
       })
     }
-  }, [call, notificationSettings])
+  }, [call, isDocumentFocused, notificationSettings])
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return undefined
@@ -109,6 +125,7 @@ const CallOverlay = () => {
         activeCall.phase !== 'ringing'
       ) return
 
+      window.focus()
       if (action === 'accept-call') void useCallStore.getState().acceptCall()
       if (action === 'decline-call') useCallStore.getState().rejectCall()
     }

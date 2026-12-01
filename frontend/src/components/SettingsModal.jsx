@@ -184,7 +184,7 @@ const SettingsModal = ({ isOpen, onClose, initialSection = 'profile' }) => {
             try {
                 const pushEnabled = await enableWebPush();
                 if (!pushEnabled) {
-                    toast('Desktop alerts work while IsanoChat is open. Background push needs server VAPID keys.', {
+                    toast('Background push is unavailable. Check HTTPS, browser support, and server VAPID configuration.', {
                         icon: 'ℹ️',
                         duration: 5000,
                     });
